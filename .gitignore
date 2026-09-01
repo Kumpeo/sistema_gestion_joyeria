@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Variables de entorno / credenciales (NUNCA subir esto a GitHub)
+.env
+.env.local
+*.key
+
+# Base de datos local (si se usa durante desarrollo)
+*.db
+*.sqlite3
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/

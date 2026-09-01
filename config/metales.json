@@ -1,0 +1,33 @@
+{
+  "_comentario": "Editable sin programar. 'densidad' = gramos por mm3 (factor de conversión volumen -> peso). 'precio_por_gramo' en pesos chilenos (CLP).",
+  "metales": [
+    {
+      "id": "oro_blanco_18k",
+      "nombre": "Oro Blanco 18k",
+      "densidad": 0.01480,
+      "precio_por_gramo": 100400,
+      "actualizado_en": "2026-08-27"
+    },
+    {
+      "id": "oro_amarillo_18k",
+      "nombre": "Oro Amarillo 18k",
+      "densidad": 0.01480,
+      "precio_por_gramo": 87700,
+      "actualizado_en": "2026-08-27"
+    },
+    {
+      "id": "plata_925",
+      "nombre": "Plata 925",
+      "densidad": 0.01500,
+      "precio_por_gramo": 3000,
+      "actualizado_en": "2026-08-27"
+    },
+    {
+      "id": "platino",
+      "nombre": "Platino",
+      "densidad": 0.02100,
+      "precio_por_gramo": 64900,
+      "actualizado_en": "2026-08-27"
+    }
+  ]
+}

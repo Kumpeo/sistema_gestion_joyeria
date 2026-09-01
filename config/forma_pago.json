@@ -1,0 +1,8 @@
+{
+  "_comentario": "Los porcentajes deben sumar 100. Se puede agregar/quitar cuotas o cambiar los textos sin tocar código.",
+  "cuotas": [
+    { "nombre": "Primer pago", "porcentaje": 20, "descripcion": "Aprobado el presupuesto" },
+    { "nombre": "Segundo pago", "porcentaje": 40, "descripcion": "Para la prueba de las argollas" },
+    { "nombre": "Tercer pago", "porcentaje": 40, "descripcion": "Para la entrega final" }
+  ]
+}

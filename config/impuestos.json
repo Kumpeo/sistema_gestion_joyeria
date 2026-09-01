@@ -1,0 +1,17 @@
+{
+  "_comentario": "Cada impuesto/recargo se puede incluir o no en cada cotización individual. 'activo_por_defecto' solo define el estado inicial del check al crear una cotización nueva.",
+  "impuestos": [
+    {
+      "id": "iva",
+      "nombre": "IVA",
+      "porcentaje": 19.0,
+      "activo_por_defecto": true
+    },
+    {
+      "id": "recargo_metales_preciosos",
+      "nombre": "Recargo metales preciosos",
+      "porcentaje": 15.0,
+      "activo_por_defecto": false
+    }
+  ]
+}

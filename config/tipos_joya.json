@@ -1,0 +1,47 @@
+{
+  "_comentario": "Cada tipo de joya define qué fórmula del motor_calculo usa y qué datos le pide al usuario. Para agregar un tipo nuevo: 1) agregar la función en motor_calculo/formulas_joyas.py, 2) agregar una entrada aquí con el mismo 'formula_clave'.",
+  "tipos_joya": [
+    {
+      "id": "anillo",
+      "nombre": "Anillo",
+      "formula_clave": "calcular_gramos_anillo",
+      "campos_requeridos": ["numero_anillo", "ancho_mm", "alto_mm"],
+      "descripcion_campos": {
+        "numero_anillo": "Talla/número del anillo (ej. 14)",
+        "ancho_mm": "Ancho de la argolla en mm",
+        "alto_mm": "Alto/grosor de la argolla en mm"
+      }
+    },
+    {
+      "id": "pulsera",
+      "nombre": "Pulsera",
+      "formula_clave": "calcular_gramos_pulsera_collar",
+      "campos_requeridos": ["largo_mm", "ancho_mm", "alto_mm"],
+      "descripcion_campos": {
+        "largo_mm": "Largo total de la pulsera en mm",
+        "ancho_mm": "Ancho de la pulsera en mm",
+        "alto_mm": "Alto/grosor de la pulsera en mm"
+      }
+    },
+    {
+      "id": "collar",
+      "nombre": "Collar",
+      "formula_clave": "calcular_gramos_pulsera_collar",
+      "campos_requeridos": ["largo_mm", "ancho_mm", "alto_mm"],
+      "descripcion_campos": {
+        "largo_mm": "Largo total del collar en mm",
+        "ancho_mm": "Ancho de la cadena/pieza en mm",
+        "alto_mm": "Alto/grosor de la cadena/pieza en mm"
+      }
+    },
+    {
+      "id": "arreglo_limpieza",
+      "nombre": "Arreglo / Limpieza",
+      "formula_clave": "calcular_servicio_fijo",
+      "campos_requeridos": ["precio_servicio"],
+      "descripcion_campos": {
+        "precio_servicio": "Precio fijo del servicio (no usa fórmula de gramaje)"
+      }
+    }
+  ]
+}
