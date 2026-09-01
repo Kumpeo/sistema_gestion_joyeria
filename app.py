@@ -9,7 +9,9 @@ Cómo correrlo localmente:
 Luego abrir http://localhost:8000
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+
+from base_datos.conexion import contar_empresas
 
 app = FastAPI(title="Sistema Cotizador de Joyas")
 
@@ -26,3 +28,23 @@ def inicio():
 def salud():
     """Endpoint simple para que Render confirme que el servicio está vivo."""
     return {"estado": "ok"}
+
+
+@app.get("/db-check")
+def verificar_base_datos():
+    """
+    Fase 1: prueba real de conexión a Supabase (no solo que las variables
+    de entorno existan). Cuenta las filas de la tabla `empresas` — debería
+    responder 0 (la tabla existe pero todavía no hay empresas registradas).
+    """
+    try:
+        total = contar_empresas()
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"No se pudo conectar a la base de datos: {error}",
+        )
+    return {
+        "conexion_supabase": "ok",
+        "empresas_registradas": total,
+    }
