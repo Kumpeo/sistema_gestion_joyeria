@@ -11,9 +11,11 @@ Luego abrir http://localhost:8000
 
 from fastapi import FastAPI, HTTPException
 
+from auth.rutas import router as router_auth
 from base_datos.conexion import contar_empresas
 
 app = FastAPI(title="Sistema Cotizador de Joyas")
+app.include_router(router_auth)
 
 
 @app.get("/")
