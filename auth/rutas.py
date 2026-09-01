@@ -10,7 +10,7 @@ usarlo para filtrar todo por `empresa_id` sin volver a consultar la BD.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
 from base_datos.conexion import crear_empresa_y_admin, obtener_usuario_por_email
@@ -20,7 +20,7 @@ from .seguridad import crear_token, decodificar_token, hashear_password, verific
 
 router = APIRouter(prefix="/auth", tags=["autenticación"])
 
-_esquema_oauth2 = OAuth2PasswordBearer(tokenUrl="/auth/login")
+_esquema_bearer = HTTPBearer()
 
 
 def _token_para_usuario(usuario: dict) -> Token:
@@ -65,11 +65,14 @@ def iniciar_sesion(datos: LoginDatos):
     return _token_para_usuario(usuario)
 
 
-def obtener_usuario_desde_token(token: str = Depends(_esquema_oauth2)) -> UsuarioActual:
+def obtener_usuario_desde_token(
+    credenciales: HTTPAuthorizationCredentials = Depends(_esquema_bearer),
+) -> UsuarioActual:
     """
     Dependencia para proteger endpoints futuros: se usa como
     `usuario: UsuarioActual = Depends(obtener_usuario_desde_token)` en cualquier ruta que
-    deba filtrar datos por empresa. Valida el JWT y devuelve el usuario actual.
+    deba filtrar datos por empresa. Valida el JWT (pegado como 'Bearer <token>' en el header
+    Authorization) y devuelve el usuario actual.
     """
     credenciales_invalidas = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -77,7 +80,7 @@ def obtener_usuario_desde_token(token: str = Depends(_esquema_oauth2)) -> Usuari
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = decodificar_token(token)
+        payload = decodificar_token(credenciales.credentials)
     except JWTError:
         raise credenciales_invalidas
 
