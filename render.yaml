@@ -1,0 +1,10 @@
+# Blueprint opcional para crear el Web Service en Render automáticamente
+# (Render -> New -> Blueprint, apuntando a este repositorio).
+# También se puede crear el servicio a mano con los mismos comandos.
+services:
+  - type: web
+    name: sistema-cotizador-joyas
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
