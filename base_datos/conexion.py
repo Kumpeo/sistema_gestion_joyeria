@@ -191,7 +191,15 @@ def listar_metales(empresa_id: str) -> list[dict]:
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
+        return [
+            {
+                **dict(fila),
+                "id": str(fila["id"]),
+                "densidad": float(fila["densidad"]),
+                "precio_por_gramo": float(fila["precio_por_gramo"]),
+            }
+            for fila in filas
+        ]
 
 
 def listar_tipos_joya(empresa_id: str) -> list[dict]:
@@ -217,7 +225,10 @@ def listar_impuestos(empresa_id: str) -> list[dict]:
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
+        return [
+            {**dict(fila), "id": str(fila["id"]), "porcentaje": float(fila["porcentaje"])}
+            for fila in filas
+        ]
 
 
 def listar_forma_pago(empresa_id: str) -> list[dict]:
@@ -230,7 +241,10 @@ def listar_forma_pago(empresa_id: str) -> list[dict]:
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
+        return [
+            {**dict(fila), "id": str(fila["id"]), "porcentaje": float(fila["porcentaje"])}
+            for fila in filas
+        ]
 
 
 def obtener_metal_de_empresa(empresa_id: str, metal_id: str) -> dict | None:
@@ -243,7 +257,13 @@ def obtener_metal_de_empresa(empresa_id: str, metal_id: str) -> dict | None:
             ),
             {"empresa_id": empresa_id, "metal_id": metal_id},
         ).mappings().first()
-        return dict(fila) if fila else None
+        if not fila:
+            return None
+        return {
+            **dict(fila),
+            "densidad": float(fila["densidad"]),
+            "precio_por_gramo": float(fila["precio_por_gramo"]),
+        }
 
 
 def obtener_tipo_joya_de_empresa(empresa_id: str, tipo_joya_id: str) -> dict | None:
@@ -325,4 +345,4 @@ def listar_cotizaciones(empresa_id: str) -> list[dict]:
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [dict(fila) for fila in filas]
+        return [{**dict(fila), "total": float(fila["total"])} for fila in filas]
