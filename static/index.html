@@ -57,8 +57,31 @@
   </div>
   <p class="error" id="panel-error"></p>
 
+  <h2>Clientes</h2>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre <input id="cli-nombre"></label></div>
+      <div><label>Teléfono <input id="cli-telefono"></label></div>
+    </div>
+    <div class="fila">
+      <div><label>Email <input type="email" id="cli-email"></label></div>
+      <div><label>RUT <input id="cli-rut"></label></div>
+    </div>
+    <label>Dirección <input id="cli-direccion"></label>
+    <button id="btn-cliente" onclick="guardarCliente()">Agregar cliente</button>
+    <button onclick="limpiarFormularioCliente()">Cancelar</button>
+    <p class="error" id="cli-error"></p>
+  </fieldset>
+  <table id="tabla-clientes">
+    <thead><tr><th>Nombre</th><th>Teléfono</th><th>Email</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+
   <h2>Cotizar</h2>
   <fieldset>
+    <label>Cliente (opcional)
+      <select id="cot-cliente"></select>
+    </label>
     <label>Tipo de joya
       <select id="cot-tipo-joya" onchange="cambioTipoJoya()"></select>
     </label>
@@ -78,7 +101,7 @@
 
   <h2>Historial de cotizaciones</h2>
   <table id="tabla-historial">
-    <thead><tr><th>Fecha</th><th>Total</th><th></th></tr></thead>
+    <thead><tr><th>Fecha</th><th>Cliente</th><th>Total</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
 </section>
@@ -160,6 +183,7 @@ async function entrarAlPanel() {
   mostrarApp(true);
   document.getElementById("panel-error").textContent = "";
   try {
+    await cargarClientes();
     await cargarCatalogo();
     await cargarHistorial();
   } catch (error) {
@@ -222,6 +246,7 @@ function leerImpuestosSeleccionados() {
 
 function armarPayload() {
   return {
+    cliente_id: document.getElementById("cot-cliente").value || null,
     tipo_joya_id: document.getElementById("cot-tipo-joya").value,
     metal_id: document.getElementById("cot-metal").value,
     dimensiones: leerDimensiones(),
@@ -230,6 +255,88 @@ function armarPayload() {
     margen_pct: parseFloat(document.getElementById("cot-margen").value) || 0,
     impuestos: leerImpuestosSeleccionados(),
   };
+}
+
+let clientes = [];
+let clienteEditandoId = null;
+
+async function cargarClientes() {
+  clientes = await pedir("/clientes");
+  renderClientes();
+  const selectCliente = document.getElementById("cot-cliente");
+  const seleccionActual = selectCliente.value;
+  selectCliente.innerHTML = '<option value="">Sin cliente</option>' +
+    clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join("");
+  selectCliente.value = seleccionActual;
+}
+
+function renderClientes() {
+  const cuerpo = document.querySelector("#tabla-clientes tbody");
+  cuerpo.innerHTML = clientes.map(c => `
+    <tr>
+      <td>${c.nombre}</td>
+      <td>${c.telefono || ""}</td>
+      <td>${c.email || ""}</td>
+      <td>
+        <button onclick="editarCliente('${c.id}')">Editar</button>
+        <button onclick="eliminarClienteClick('${c.id}')">Eliminar</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='4'>Todavía no hay clientes.</td></tr>";
+}
+
+function editarCliente(id) {
+  const cliente = clientes.find(c => c.id === id);
+  if (!cliente) return;
+  clienteEditandoId = id;
+  document.getElementById("cli-nombre").value = cliente.nombre || "";
+  document.getElementById("cli-telefono").value = cliente.telefono || "";
+  document.getElementById("cli-email").value = cliente.email || "";
+  document.getElementById("cli-rut").value = cliente.rut || "";
+  document.getElementById("cli-direccion").value = cliente.direccion || "";
+  document.getElementById("btn-cliente").textContent = "Guardar cambios";
+}
+
+function limpiarFormularioCliente() {
+  clienteEditandoId = null;
+  ["cli-nombre", "cli-telefono", "cli-email", "cli-rut", "cli-direccion"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+  document.getElementById("btn-cliente").textContent = "Agregar cliente";
+  document.getElementById("cli-error").textContent = "";
+}
+
+async function guardarCliente() {
+  const cuerpo = {
+    nombre: document.getElementById("cli-nombre").value,
+    telefono: document.getElementById("cli-telefono").value || null,
+    email: document.getElementById("cli-email").value || null,
+    direccion: document.getElementById("cli-direccion").value || null,
+    rut: document.getElementById("cli-rut").value || null,
+  };
+  document.getElementById("cli-error").textContent = "";
+  try {
+    if (clienteEditandoId) {
+      await pedir("/clientes/" + clienteEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+    } else {
+      await pedir("/clientes", { method: "POST", body: JSON.stringify(cuerpo) });
+    }
+    limpiarFormularioCliente();
+    await cargarClientes();
+  } catch (error) {
+    document.getElementById("cli-error").textContent = error.message;
+  }
+}
+
+async function eliminarClienteClick(id) {
+  if (!confirm("¿Eliminar este cliente? Sus cotizaciones guardadas se conservan, solo quedan sin cliente asociado.")) return;
+  try {
+    await pedir("/clientes/" + id, { method: "DELETE" });
+    if (clienteEditandoId === id) limpiarFormularioCliente();
+    await cargarClientes();
+  } catch (error) {
+    alert(error.message);
+  }
 }
 
 function mostrarResultado(r) {
@@ -279,10 +386,11 @@ async function cargarHistorial() {
   cuerpo.innerHTML = cotizaciones.map(c => `
     <tr>
       <td>${new Date(c.fecha).toLocaleString("es-CL")}</td>
+      <td>${c.cliente_nombre || "—"}</td>
       <td>$${c.total}</td>
       <td><button onclick="descargarPdf('${c.id}')">PDF</button></td>
     </tr>
-  `).join("") || "<tr><td colspan='3'>Todavía no hay cotizaciones.</td></tr>";
+  `).join("") || "<tr><td colspan='4'>Todavía no hay cotizaciones.</td></tr>";
 }
 
 async function descargarPdf(id) {

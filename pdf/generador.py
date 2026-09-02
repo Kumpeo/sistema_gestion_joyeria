@@ -51,6 +51,8 @@ def generar_pdf_cotizacion(datos: dict) -> bytes:
             estilos["Normal"],
         )
     )
+    if datos.get("cliente_nombre"):
+        elementos.append(Paragraph(f"Cliente: {datos['cliente_nombre']}", estilos["Normal"]))
     elementos.append(Spacer(1, 0.6 * cm))
 
     elementos.append(

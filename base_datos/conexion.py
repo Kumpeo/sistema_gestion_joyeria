@@ -279,6 +279,115 @@ def obtener_tipo_joya_de_empresa(empresa_id: str, tipo_joya_id: str) -> dict | N
         return dict(fila) if fila else None
 
 
+# ============================================================
+# Fase 6: clientes — CRUD simple, filtrado por empresa_id.
+# ============================================================
+
+
+def crear_cliente(
+    empresa_id: str,
+    nombre: str,
+    telefono: str | None,
+    email: str | None,
+    direccion: str | None,
+    rut: str | None,
+) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into clientes (empresa_id, nombre, telefono, email, direccion, rut) "
+                "values (:empresa_id, :nombre, :telefono, :email, :direccion, :rut) "
+                "returning id, nombre, telefono, email, direccion, rut"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": nombre,
+                "telefono": telefono,
+                "email": email,
+                "direccion": direccion,
+                "rut": rut,
+            },
+        ).mappings().one()
+    return {**dict(fila), "id": str(fila["id"])}
+
+
+def listar_clientes(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select id, nombre, telefono, email, direccion, rut from clientes "
+                "where empresa_id = :empresa_id order by nombre"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
+
+
+def obtener_cliente_de_empresa(empresa_id: str, cliente_id: str) -> dict | None:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select id, nombre, telefono, email, direccion, rut from clientes "
+                "where empresa_id = :empresa_id and id = :cliente_id"
+            ),
+            {"empresa_id": empresa_id, "cliente_id": cliente_id},
+        ).mappings().first()
+        if not fila:
+            return None
+        return {**dict(fila), "id": str(fila["id"])}
+
+
+def actualizar_cliente(
+    empresa_id: str,
+    cliente_id: str,
+    nombre: str,
+    telefono: str | None,
+    email: str | None,
+    direccion: str | None,
+    rut: str | None,
+) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update clientes set nombre = :nombre, telefono = :telefono, email = :email, "
+                "direccion = :direccion, rut = :rut "
+                "where empresa_id = :empresa_id and id = :cliente_id "
+                "returning id, nombre, telefono, email, direccion, rut"
+            ),
+            {
+                "nombre": nombre,
+                "telefono": telefono,
+                "email": email,
+                "direccion": direccion,
+                "rut": rut,
+                "empresa_id": empresa_id,
+                "cliente_id": cliente_id,
+            },
+        ).mappings().first()
+        if not fila:
+            return None
+        return {**dict(fila), "id": str(fila["id"])}
+
+
+def eliminar_cliente(empresa_id: str, cliente_id: str) -> bool:
+    """
+    Borra el cliente. `cotizaciones.cliente_id` tiene `on delete set null` en
+    el esquema, así que las cotizaciones ya guardadas de ese cliente se
+    conservan, solo quedan sin cliente asociado.
+    """
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text("delete from clientes where empresa_id = :empresa_id and id = :cliente_id"),
+            {"empresa_id": empresa_id, "cliente_id": cliente_id},
+        )
+        return resultado.rowcount > 0
+
+
 def crear_cotizacion(
     empresa_id: str,
     margen_aplicado: float,
@@ -291,6 +400,7 @@ def crear_cotizacion(
     gramos_calculados: float,
     mano_obra: float,
     subtotal: float,
+    cliente_id: str | None = None,
 ) -> dict:
     """Guarda una cotización con un solo ítem (una joya). Todo en una transacción."""
     import json as _json
@@ -300,12 +410,13 @@ def crear_cotizacion(
         cotizacion = conexion.execute(
             text(
                 "insert into cotizaciones "
-                "(empresa_id, margen_aplicado, impuestos_incluidos, forma_pago, total) "
-                "values (:empresa_id, :margen_aplicado, :impuestos_incluidos, :forma_pago, :total) "
+                "(empresa_id, cliente_id, margen_aplicado, impuestos_incluidos, forma_pago, total) "
+                "values (:empresa_id, :cliente_id, :margen_aplicado, :impuestos_incluidos, :forma_pago, :total) "
                 "returning id, fecha"
             ),
             {
                 "empresa_id": empresa_id,
+                "cliente_id": cliente_id,
                 "margen_aplicado": margen_aplicado,
                 "impuestos_incluidos": _json.dumps(impuestos_incluidos),
                 "forma_pago": _json.dumps(forma_pago),
@@ -357,12 +468,13 @@ def obtener_cotizacion_completa(empresa_id: str, cotizacion_id: str) -> dict | N
                 "c.forma_pago, c.total, "
                 "ci.dimensiones_json, ci.gramos_calculados, ci.mano_obra, ci.subtotal, "
                 "tj.nombre as tipo_joya_nombre, m.nombre as metal_nombre, "
-                "e.nombre as empresa_nombre "
+                "e.nombre as empresa_nombre, cl.nombre as cliente_nombre "
                 "from cotizaciones c "
                 "join cotizacion_items ci on ci.cotizacion_id = c.id "
                 "join tipos_joya tj on tj.id = ci.tipo_joya_id "
                 "join metales m on m.id = ci.metal_id "
                 "join empresas e on e.id = c.empresa_id "
+                "left join clientes cl on cl.id = c.cliente_id "
                 "where c.empresa_id = :empresa_id and c.id = :cotizacion_id"
             ),
             {"empresa_id": empresa_id, "cotizacion_id": cotizacion_id},
@@ -374,6 +486,7 @@ def obtener_cotizacion_completa(empresa_id: str, cotizacion_id: str) -> dict | N
             "id": str(fila["id"]),
             "fecha": fila["fecha"].isoformat(),
             "empresa_nombre": fila["empresa_nombre"],
+            "cliente_nombre": fila["cliente_nombre"],
             "tipo_joya_nombre": fila["tipo_joya_nombre"],
             "metal_nombre": fila["metal_nombre"],
             "dimensiones": _como_json(fila["dimensiones_json"]) or {},
@@ -392,8 +505,10 @@ def listar_cotizaciones(empresa_id: str) -> list[dict]:
     with engine.connect() as conexion:
         filas = conexion.execute(
             text(
-                "select id, fecha, total from cotizaciones "
-                "where empresa_id = :empresa_id order by fecha desc"
+                "select c.id, c.fecha, c.total, cl.nombre as cliente_nombre "
+                "from cotizaciones c "
+                "left join clientes cl on cl.id = c.cliente_id "
+                "where c.empresa_id = :empresa_id order by c.fecha desc"
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()

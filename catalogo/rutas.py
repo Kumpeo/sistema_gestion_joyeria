@@ -18,6 +18,7 @@ from base_datos.conexion import (
     listar_impuestos,
     listar_metales,
     listar_tipos_joya,
+    obtener_cliente_de_empresa,
     obtener_cotizacion_completa,
     obtener_metal_de_empresa,
     obtener_tipo_joya_de_empresa,
@@ -153,6 +154,13 @@ def guardar_cotizacion(
     """Calcula y además guarda la cotización en la base de datos, asociada a esta empresa."""
     salida, extra = _calcular(datos, usuario.empresa_id)
 
+    cliente_nombre = None
+    if datos.cliente_id:
+        cliente = obtener_cliente_de_empresa(usuario.empresa_id, datos.cliente_id)
+        if not cliente:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese cliente no existe en tu empresa.")
+        cliente_nombre = cliente["nombre"]
+
     guardada = crear_cotizacion(
         empresa_id=usuario.empresa_id,
         margen_aplicado=datos.margen_pct,
@@ -165,12 +173,14 @@ def guardar_cotizacion(
         gramos_calculados=extra["gramos"],
         mano_obra=datos.mano_obra,
         subtotal=salida.costo_total_antes_margen,
+        cliente_id=datos.cliente_id,
     )
 
     return CotizacionGuardadaOut(
         id=guardada["id"],
         fecha=guardada["fecha"],
         total=guardada["total"],
+        cliente_nombre=cliente_nombre,
         calculo=salida,
     )
 
@@ -180,7 +190,12 @@ def obtener_cotizaciones(usuario: UsuarioActual = Depends(obtener_usuario_desde_
     """Historial de cotizaciones de esta empresa (sin detalle de ítems, por ahora)."""
     filas = listar_cotizaciones(usuario.empresa_id)
     return [
-        {"id": str(f["id"]), "fecha": f["fecha"].isoformat(), "total": f["total"]}
+        {
+            "id": str(f["id"]),
+            "fecha": f["fecha"].isoformat(),
+            "total": f["total"],
+            "cliente_nombre": f.get("cliente_nombre"),
+        }
         for f in filas
     ]
 

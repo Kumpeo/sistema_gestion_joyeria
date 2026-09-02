@@ -71,13 +71,14 @@ class CalculoCotizacionOut(BaseModel):
 
 
 class GuardarCotizacionIn(CalculoCotizacionIn):
-    pass
+    cliente_id: str | None = None
 
 
 class CotizacionGuardadaOut(BaseModel):
     id: str
     fecha: str
     total: float
+    cliente_nombre: str | None = None
     calculo: CalculoCotizacionOut
 
 
@@ -85,3 +86,4 @@ class CotizacionResumenOut(BaseModel):
     id: str
     fecha: str
     total: float
+    cliente_nombre: str | None = None
