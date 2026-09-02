@@ -80,6 +80,8 @@ def crear_empresa_y_admin(
             },
         ).mappings().one()
 
+        _sembrar_catalogo_por_defecto(conexion, empresa["id"])
+
     return dict(usuario)
 
 
@@ -95,3 +97,232 @@ def obtener_usuario_por_email(email: str) -> dict | None:
             {"email": email},
         ).mappings().first()
         return dict(fila) if fila else None
+
+
+# ============================================================
+# Fase 4: catálogo (metales, tipos de joya, impuestos, forma de pago)
+# y cotizaciones — todo filtrado por empresa_id.
+# ============================================================
+
+import json
+from pathlib import Path
+
+_RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+
+
+def _sembrar_catalogo_por_defecto(conexion, empresa_id: str) -> None:
+    """
+    Crea, dentro de la misma transacción que crea la empresa, un catálogo
+    inicial copiado de config/*.json (los valores históricos del Excel del
+    negocio). La empresa puede editarlos después — esto es solo el punto
+    de partida, para que no arranque con el catálogo vacío.
+    """
+    with open(_RAIZ_PROYECTO / "config" / "metales.json", encoding="utf-8") as f:
+        metales = json.load(f)["metales"]
+    for metal in metales:
+        conexion.execute(
+            text(
+                "insert into metales (empresa_id, nombre, densidad, precio_por_gramo) "
+                "values (:empresa_id, :nombre, :densidad, :precio_por_gramo)"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": metal["nombre"],
+                "densidad": metal["densidad"],
+                "precio_por_gramo": metal["precio_por_gramo"],
+            },
+        )
+
+    with open(_RAIZ_PROYECTO / "config" / "tipos_joya.json", encoding="utf-8") as f:
+        tipos_joya = json.load(f)["tipos_joya"]
+    for tipo in tipos_joya:
+        conexion.execute(
+            text(
+                "insert into tipos_joya (empresa_id, nombre, formula_clave) "
+                "values (:empresa_id, :nombre, :formula_clave)"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": tipo["nombre"],
+                "formula_clave": tipo["formula_clave"],
+            },
+        )
+
+    with open(_RAIZ_PROYECTO / "config" / "impuestos.json", encoding="utf-8") as f:
+        impuestos = json.load(f)["impuestos"]
+    for impuesto in impuestos:
+        conexion.execute(
+            text(
+                "insert into impuestos_config (empresa_id, nombre, porcentaje, activo_por_defecto) "
+                "values (:empresa_id, :nombre, :porcentaje, :activo_por_defecto)"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": impuesto["nombre"],
+                "porcentaje": impuesto["porcentaje"],
+                "activo_por_defecto": impuesto["activo_por_defecto"],
+            },
+        )
+
+    with open(_RAIZ_PROYECTO / "config" / "forma_pago.json", encoding="utf-8") as f:
+        cuotas = json.load(f)["cuotas"]
+    for cuota in cuotas:
+        conexion.execute(
+            text(
+                "insert into forma_pago_config (empresa_id, nombre_cuota, porcentaje, descripcion) "
+                "values (:empresa_id, :nombre_cuota, :porcentaje, :descripcion)"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre_cuota": cuota["nombre"],
+                "porcentaje": cuota["porcentaje"],
+                "descripcion": cuota.get("descripcion", ""),
+            },
+        )
+
+
+def listar_metales(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select id, nombre, densidad, precio_por_gramo from metales "
+                "where empresa_id = :empresa_id order by nombre"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [dict(fila) for fila in filas]
+
+
+def listar_tipos_joya(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select id, nombre, formula_clave from tipos_joya "
+                "where empresa_id = :empresa_id order by nombre"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [dict(fila) for fila in filas]
+
+
+def listar_impuestos(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select id, nombre, porcentaje, activo_por_defecto from impuestos_config "
+                "where empresa_id = :empresa_id order by nombre"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [dict(fila) for fila in filas]
+
+
+def listar_forma_pago(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select id, nombre_cuota, porcentaje, descripcion from forma_pago_config "
+                "where empresa_id = :empresa_id order by porcentaje desc"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [dict(fila) for fila in filas]
+
+
+def obtener_metal_de_empresa(empresa_id: str, metal_id: str) -> dict | None:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select id, nombre, densidad, precio_por_gramo from metales "
+                "where empresa_id = :empresa_id and id = :metal_id"
+            ),
+            {"empresa_id": empresa_id, "metal_id": metal_id},
+        ).mappings().first()
+        return dict(fila) if fila else None
+
+
+def obtener_tipo_joya_de_empresa(empresa_id: str, tipo_joya_id: str) -> dict | None:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select id, nombre, formula_clave from tipos_joya "
+                "where empresa_id = :empresa_id and id = :tipo_joya_id"
+            ),
+            {"empresa_id": empresa_id, "tipo_joya_id": tipo_joya_id},
+        ).mappings().first()
+        return dict(fila) if fila else None
+
+
+def crear_cotizacion(
+    empresa_id: str,
+    margen_aplicado: float,
+    impuestos_incluidos: list,
+    forma_pago: list,
+    total: float,
+    tipo_joya_id: str,
+    metal_id: str,
+    dimensiones: dict,
+    gramos_calculados: float,
+    mano_obra: float,
+    subtotal: float,
+) -> dict:
+    """Guarda una cotización con un solo ítem (una joya). Todo en una transacción."""
+    import json as _json
+
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        cotizacion = conexion.execute(
+            text(
+                "insert into cotizaciones "
+                "(empresa_id, margen_aplicado, impuestos_incluidos, forma_pago, total) "
+                "values (:empresa_id, :margen_aplicado, :impuestos_incluidos, :forma_pago, :total) "
+                "returning id, fecha"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "margen_aplicado": margen_aplicado,
+                "impuestos_incluidos": _json.dumps(impuestos_incluidos),
+                "forma_pago": _json.dumps(forma_pago),
+                "total": total,
+            },
+        ).mappings().one()
+
+        conexion.execute(
+            text(
+                "insert into cotizacion_items "
+                "(cotizacion_id, tipo_joya_id, metal_id, dimensiones_json, gramos_calculados, "
+                "mano_obra, subtotal) "
+                "values (:cotizacion_id, :tipo_joya_id, :metal_id, :dimensiones_json, "
+                ":gramos_calculados, :mano_obra, :subtotal)"
+            ),
+            {
+                "cotizacion_id": cotizacion["id"],
+                "tipo_joya_id": tipo_joya_id,
+                "metal_id": metal_id,
+                "dimensiones_json": _json.dumps(dimensiones),
+                "gramos_calculados": gramos_calculados,
+                "mano_obra": mano_obra,
+                "subtotal": subtotal,
+            },
+        )
+
+    return {"id": str(cotizacion["id"]), "fecha": cotizacion["fecha"].isoformat(), "total": total}
+
+
+def listar_cotizaciones(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select id, fecha, total from cotizaciones "
+                "where empresa_id = :empresa_id order by fecha desc"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [dict(fila) for fila in filas]

@@ -54,3 +54,33 @@ FORMULAS_DISPONIBLES = {
     "calcular_gramos_pulsera_collar": calcular_gramos_pulsera_collar,
     "calcular_servicio_fijo": calcular_servicio_fijo,
 }
+
+
+# Metadata de qué campos de dimensiones pide cada fórmula, y cómo describirlos
+# en un formulario. Vive acá (junto al registro FORMULAS_DISPONIBLES) porque
+# depende de la fórmula, no de la empresa — cualquier tipo de joya que use
+# "calcular_gramos_anillo" pide los mismos campos, sea cual sea su nombre.
+METADATA_POR_FORMULA = {
+    "calcular_gramos_anillo": {
+        "campos_requeridos": ["numero_anillo", "ancho_mm", "alto_mm"],
+        "descripcion_campos": {
+            "numero_anillo": "Talla/número del anillo (ej. 14)",
+            "ancho_mm": "Ancho de la argolla en mm",
+            "alto_mm": "Alto/grosor de la argolla en mm",
+        },
+    },
+    "calcular_gramos_pulsera_collar": {
+        "campos_requeridos": ["largo_mm", "ancho_mm", "alto_mm"],
+        "descripcion_campos": {
+            "largo_mm": "Largo total de la pieza en mm",
+            "ancho_mm": "Ancho de la pieza en mm",
+            "alto_mm": "Alto/grosor de la pieza en mm",
+        },
+    },
+    "calcular_servicio_fijo": {
+        "campos_requeridos": ["precio_servicio"],
+        "descripcion_campos": {
+            "precio_servicio": "Precio fijo del servicio (no usa fórmula de gramaje)",
+        },
+    },
+}

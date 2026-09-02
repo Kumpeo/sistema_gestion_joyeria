@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sistema Cotizador de Joyas</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background: #fafaf8; color: #222; }
+  h1 { font-size: 1.4rem; }
+  h2 { font-size: 1.1rem; margin-top: 2rem; }
+  fieldset { border: 1px solid #ddd; border-radius: 8px; margin-bottom: 1rem; padding: 1rem; }
+  label { display: block; margin-top: 0.6rem; font-size: 0.9rem; }
+  input, select { width: 100%; padding: 0.4rem; margin-top: 0.2rem; box-sizing: border-box; }
+  button { margin-top: 1rem; padding: 0.6rem 1rem; cursor: pointer; }
+  .fila { display: flex; gap: 0.5rem; }
+  .fila > div { flex: 1; }
+  #panel-sesion, #panel-app { display: none; }
+  .error { color: #b00020; font-size: 0.9rem; }
+  .resultado { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-top: 1rem; }
+  .resultado .final { font-size: 1.3rem; font-weight: bold; margin: 0.5rem 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+  td, th { text-align: left; padding: 0.3rem 0; border-bottom: 1px solid #eee; font-size: 0.9rem; }
+  #barra-usuario { display: flex; justify-content: space-between; align-items: center; }
+  #barra-usuario button { margin: 0; }
+</style>
+</head>
+<body>
+
+<h1>Sistema Cotizador de Joyas</h1>
+
+<section id="panel-sesion">
+  <fieldset>
+    <legend>Iniciar sesión</legend>
+    <label>Email <input type="email" id="login-email"></label>
+    <label>Contraseña <input type="password" id="login-password"></label>
+    <button onclick="iniciarSesion()">Entrar</button>
+    <p class="error" id="login-error"></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Registrar empresa nueva</legend>
+    <label>Nombre de la empresa <input id="reg-empresa"></label>
+    <label>RUT de la empresa (opcional) <input id="reg-rut"></label>
+    <label>Tu nombre <input id="reg-nombre"></label>
+    <label>Email <input type="email" id="reg-email"></label>
+    <label>Contraseña (mínimo 8 caracteres) <input type="password" id="reg-password"></label>
+    <button onclick="registrarEmpresa()">Crear empresa</button>
+    <p class="error" id="reg-error"></p>
+  </fieldset>
+</section>
+
+<section id="panel-app">
+  <div id="barra-usuario">
+    <span id="texto-usuario"></span>
+    <button onclick="cerrarSesion()">Cerrar sesión</button>
+  </div>
+
+  <h2>Cotizar</h2>
+  <fieldset>
+    <label>Tipo de joya
+      <select id="cot-tipo-joya" onchange="cambioTipoJoya()"></select>
+    </label>
+    <label>Metal
+      <select id="cot-metal"></select>
+    </label>
+    <div id="cot-dimensiones"></div>
+    <label>Mano de obra (CLP) <input type="number" id="cot-mano-obra" value="0"></label>
+    <label>Margen (%) <input type="number" id="cot-margen" value="0"></label>
+    <div id="cot-impuestos"></div>
+    <button onclick="calcular()">Calcular</button>
+    <button onclick="guardar()">Guardar cotización</button>
+    <p class="error" id="cot-error"></p>
+  </fieldset>
+
+  <div class="resultado" id="cot-resultado" style="display:none"></div>
+
+  <h2>Historial de cotizaciones</h2>
+  <table id="tabla-historial">
+    <thead><tr><th>Fecha</th><th>Total</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
+<script>
+const API = ""; // mismo origen
+
+let token = localStorage.getItem("token") || null;
+let catalogo = { tiposJoya: [], metales: [], impuestos: [] };
+
+async function pedir(ruta, opciones = {}) {
+  const cabeceras = { "Content-Type": "application/json" };
+  if (token) cabeceras["Authorization"] = "Bearer " + token;
+  const respuesta = await fetch(API + ruta, { ...opciones, headers: cabeceras });
+  const cuerpo = await respuesta.json().catch(() => ({}));
+  if (!respuesta.ok) throw new Error(cuerpo.detail || "Error inesperado (" + respuesta.status + ")");
+  return cuerpo;
+}
+
+function mostrarApp(mostrar) {
+  document.getElementById("panel-sesion").style.display = mostrar ? "none" : "block";
+  document.getElementById("panel-app").style.display = mostrar ? "block" : "none";
+}
+
+async function iniciarSesion() {
+  const email = document.getElementById("login-email").value;
+  const password = document.getElementById("login-password").value;
+  document.getElementById("login-error").textContent = "";
+  try {
+    const datos = await pedir("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+    token = datos.access_token;
+    localStorage.setItem("token", token);
+    await entrarAlPanel();
+  } catch (error) {
+    document.getElementById("login-error").textContent = error.message;
+  }
+}
+
+async function registrarEmpresa() {
+  const cuerpo = {
+    nombre_empresa: document.getElementById("reg-empresa").value,
+    rut_empresa: document.getElementById("reg-rut").value || null,
+    nombre_admin: document.getElementById("reg-nombre").value,
+    email_admin: document.getElementById("reg-email").value,
+    password_admin: document.getElementById("reg-password").value,
+  };
+  document.getElementById("reg-error").textContent = "";
+  try {
+    const datos = await pedir("/auth/registro-empresa", { method: "POST", body: JSON.stringify(cuerpo) });
+    token = datos.access_token;
+    localStorage.setItem("token", token);
+    await entrarAlPanel();
+  } catch (error) {
+    document.getElementById("reg-error").textContent = error.message;
+  }
+}
+
+function cerrarSesion() {
+  token = null;
+  localStorage.removeItem("token");
+  mostrarApp(false);
+}
+
+async function entrarAlPanel() {
+  const yo = await pedir("/auth/yo");
+  document.getElementById("texto-usuario").textContent = yo.nombre + " — " + yo.email + " (" + yo.rol + ")";
+  mostrarApp(true);
+  await cargarCatalogo();
+  await cargarHistorial();
+}
+
+async function cargarCatalogo() {
+  const [tiposJoya, metales, impuestos] = await Promise.all([
+    pedir("/catalogo/tipos-joya"),
+    pedir("/catalogo/metales"),
+    pedir("/catalogo/impuestos"),
+  ]);
+  catalogo = { tiposJoya, metales, impuestos };
+
+  const selectTipo = document.getElementById("cot-tipo-joya");
+  selectTipo.innerHTML = tiposJoya.map(t => `<option value="${t.id}">${t.nombre}</option>`).join("");
+
+  const selectMetal = document.getElementById("cot-metal");
+  selectMetal.innerHTML = metales.map(m => `<option value="${m.id}">${m.nombre} — $${m.precio_por_gramo}/g</option>`).join("");
+
+  const divImpuestos = document.getElementById("cot-impuestos");
+  divImpuestos.innerHTML = "<label>Impuestos a incluir</label>" + impuestos.map(i => `
+    <label style="display:flex; align-items:center; gap:0.4rem;">
+      <input type="checkbox" data-impuesto-id="${i.id}" ${i.activo_por_defecto ? "checked" : ""} style="width:auto;">
+      ${i.nombre} (${i.porcentaje}%)
+    </label>
+  `).join("");
+
+  cambioTipoJoya();
+}
+
+function cambioTipoJoya() {
+  const tipoId = document.getElementById("cot-tipo-joya").value;
+  const tipo = catalogo.tiposJoya.find(t => t.id === tipoId);
+  const div = document.getElementById("cot-dimensiones");
+  if (!tipo) { div.innerHTML = ""; return; }
+  div.innerHTML = tipo.campos_requeridos.map(campo => `
+    <label>${tipo.descripcion_campos[campo] || campo}
+      <input type="number" step="any" data-campo="${campo}">
+    </label>
+  `).join("");
+}
+
+function leerDimensiones() {
+  const dimensiones = {};
+  document.querySelectorAll("#cot-dimensiones [data-campo]").forEach(input => {
+    dimensiones[input.dataset.campo] = parseFloat(input.value) || 0;
+  });
+  return dimensiones;
+}
+
+function leerImpuestosSeleccionados() {
+  const seleccion = [];
+  document.querySelectorAll("#cot-impuestos [data-impuesto-id]").forEach(chk => {
+    seleccion.push({ id: chk.dataset.impuestoId, incluir: chk.checked });
+  });
+  return seleccion;
+}
+
+function armarPayload() {
+  return {
+    tipo_joya_id: document.getElementById("cot-tipo-joya").value,
+    metal_id: document.getElementById("cot-metal").value,
+    dimensiones: leerDimensiones(),
+    piedras: [],
+    mano_obra: parseFloat(document.getElementById("cot-mano-obra").value) || 0,
+    margen_pct: parseFloat(document.getElementById("cot-margen").value) || 0,
+    impuestos: leerImpuestosSeleccionados(),
+  };
+}
+
+function mostrarResultado(r) {
+  const div = document.getElementById("cot-resultado");
+  div.style.display = "block";
+  div.innerHTML = `
+    <div>${r.tipo_joya_nombre} en ${r.metal_nombre} — ${r.gramos} g</div>
+    <table>
+      <tr><td>Materiales</td><td>$${r.costo_materiales}</td></tr>
+      <tr><td>Piedras</td><td>$${r.costo_piedras}</td></tr>
+      <tr><td>Mano de obra</td><td>$${r.mano_obra}</td></tr>
+      <tr><td>Subtotal</td><td>$${r.costo_total_antes_margen}</td></tr>
+      <tr><td>Con margen</td><td>$${r.precio_con_margen}</td></tr>
+      ${r.impuestos_aplicados.filter(i => i.incluir).map(i => `<tr><td>${i.nombre} (${i.porcentaje}%)</td><td>incluido</td></tr>`).join("")}
+    </table>
+    <div class="final">Precio final: $${r.precio_sugerido_final}</div>
+    <table>
+      ${r.forma_pago.map(c => `<tr><td>${c.nombre}</td><td>$${c.monto} (${c.porcentaje}%)</td></tr>`).join("")}
+    </table>
+  `;
+}
+
+async function calcular() {
+  document.getElementById("cot-error").textContent = "";
+  try {
+    const resultado = await pedir("/cotizaciones/calcular", { method: "POST", body: JSON.stringify(armarPayload()) });
+    mostrarResultado(resultado);
+  } catch (error) {
+    document.getElementById("cot-error").textContent = error.message;
+  }
+}
+
+async function guardar() {
+  document.getElementById("cot-error").textContent = "";
+  try {
+    const guardada = await pedir("/cotizaciones", { method: "POST", body: JSON.stringify(armarPayload()) });
+    mostrarResultado(guardada.calculo);
+    await cargarHistorial();
+  } catch (error) {
+    document.getElementById("cot-error").textContent = error.message;
+  }
+}
+
+async function cargarHistorial() {
+  const cotizaciones = await pedir("/cotizaciones");
+  const cuerpo = document.querySelector("#tabla-historial tbody");
+  cuerpo.innerHTML = cotizaciones.map(c => `
+    <tr><td>${new Date(c.fecha).toLocaleString("es-CL")}</td><td>$${c.total}</td></tr>
+  `).join("") || "<tr><td colspan='2'>Todavía no hay cotizaciones.</td></tr>";
+}
+
+// Al cargar la página: si ya había sesión guardada, entrar directo.
+(async function inicio() {
+  if (token) {
+    try { await entrarAlPanel(); return; } catch (e) { token = null; localStorage.removeItem("token"); }
+  }
+  mostrarApp(false);
+})();
+</script>
+
+</body>
+</html>
