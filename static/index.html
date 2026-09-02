@@ -88,12 +88,24 @@ const API = ""; // mismo origen
 let token = localStorage.getItem("token") || null;
 let catalogo = { tiposJoya: [], metales: [], impuestos: [] };
 
+function textoDeError(detail, status) {
+  if (!detail) return "Error inesperado (" + status + ")";
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map(e => {
+      const campo = Array.isArray(e.loc) ? e.loc.filter(p => p !== "body").join(".") : "";
+      return (campo ? campo + ": " : "") + (e.msg || JSON.stringify(e));
+    }).join(" | ");
+  }
+  return JSON.stringify(detail);
+}
+
 async function pedir(ruta, opciones = {}) {
   const cabeceras = { "Content-Type": "application/json" };
   if (token) cabeceras["Authorization"] = "Bearer " + token;
   const respuesta = await fetch(API + ruta, { ...opciones, headers: cabeceras });
   const cuerpo = await respuesta.json().catch(() => ({}));
-  if (!respuesta.ok) throw new Error(cuerpo.detail || "Error inesperado (" + respuesta.status + ")");
+  if (!respuesta.ok) throw new Error(textoDeError(cuerpo.detail, respuesta.status));
   return cuerpo;
 }
 
