@@ -7,6 +7,7 @@ puede ver ni tocar el catálogo o las cotizaciones de otra.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import Response
 
 from auth.esquemas import UsuarioActual
 from auth.rutas import obtener_usuario_desde_token
@@ -17,11 +18,13 @@ from base_datos.conexion import (
     listar_impuestos,
     listar_metales,
     listar_tipos_joya,
+    obtener_cotizacion_completa,
     obtener_metal_de_empresa,
     obtener_tipo_joya_de_empresa,
 )
 from motor_calculo.calculadora import calcular_forma_pago, calcular_precio_final
 from motor_calculo.formulas_joyas import METADATA_POR_FORMULA
+from pdf.generador import generar_pdf_cotizacion
 
 from .esquemas import (
     CalculoCotizacionIn,
@@ -180,3 +183,25 @@ def obtener_cotizaciones(usuario: UsuarioActual = Depends(obtener_usuario_desde_
         {"id": str(f["id"]), "fecha": f["fecha"].isoformat(), "total": f["total"]}
         for f in filas
     ]
+
+
+# ---------- Fase 5: exportar una cotización guardada a PDF ----------
+
+@router.get("/cotizaciones/{cotizacion_id}/pdf")
+def descargar_pdf_cotizacion(
+    cotizacion_id: str,
+    usuario: UsuarioActual = Depends(obtener_usuario_desde_token),
+):
+    """Genera y devuelve el PDF de una cotización ya guardada, de esta empresa."""
+    datos = obtener_cotizacion_completa(usuario.empresa_id, cotizacion_id)
+    if not datos:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cotización no existe.")
+
+    pdf_bytes = generar_pdf_cotizacion(datos)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="cotizacion_{cotizacion_id[:8]}.pdf"'
+        },
+    )

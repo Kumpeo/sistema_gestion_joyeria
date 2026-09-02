@@ -335,6 +335,58 @@ def crear_cotizacion(
     return {"id": str(cotizacion["id"]), "fecha": cotizacion["fecha"].isoformat(), "total": total}
 
 
+def _como_json(valor):
+    """psycopg2/SQLAlchemy suelen deserializar jsonb a dict/list automáticamente,
+    pero si por alguna razón vuelve como string, lo parseamos igual."""
+    if isinstance(valor, str):
+        return json.loads(valor)
+    return valor
+
+
+def obtener_cotizacion_completa(empresa_id: str, cotizacion_id: str) -> dict | None:
+    """
+    Cotización con el detalle de su ítem (tipo de joya, metal, dimensiones) y
+    el nombre de la empresa — todo lo que necesita el generador de PDF
+    (pdf/generador.py). Devuelve None si no existe o no es de esta empresa.
+    """
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select c.id, c.fecha, c.margen_aplicado, c.impuestos_incluidos, "
+                "c.forma_pago, c.total, "
+                "ci.dimensiones_json, ci.gramos_calculados, ci.mano_obra, ci.subtotal, "
+                "tj.nombre as tipo_joya_nombre, m.nombre as metal_nombre, "
+                "e.nombre as empresa_nombre "
+                "from cotizaciones c "
+                "join cotizacion_items ci on ci.cotizacion_id = c.id "
+                "join tipos_joya tj on tj.id = ci.tipo_joya_id "
+                "join metales m on m.id = ci.metal_id "
+                "join empresas e on e.id = c.empresa_id "
+                "where c.empresa_id = :empresa_id and c.id = :cotizacion_id"
+            ),
+            {"empresa_id": empresa_id, "cotizacion_id": cotizacion_id},
+        ).mappings().first()
+        if not fila:
+            return None
+        fila = dict(fila)
+        return {
+            "id": str(fila["id"]),
+            "fecha": fila["fecha"].isoformat(),
+            "empresa_nombre": fila["empresa_nombre"],
+            "tipo_joya_nombre": fila["tipo_joya_nombre"],
+            "metal_nombre": fila["metal_nombre"],
+            "dimensiones": _como_json(fila["dimensiones_json"]) or {},
+            "gramos": float(fila["gramos_calculados"]),
+            "mano_obra": float(fila["mano_obra"]),
+            "subtotal": float(fila["subtotal"]),
+            "margen_aplicado": float(fila["margen_aplicado"]),
+            "impuestos_incluidos": _como_json(fila["impuestos_incluidos"]) or [],
+            "forma_pago": _como_json(fila["forma_pago"]) or [],
+            "total": float(fila["total"]),
+        }
+
+
 def listar_cotizaciones(empresa_id: str) -> list[dict]:
     engine = obtener_engine()
     with engine.connect() as conexion:

@@ -78,7 +78,7 @@
 
   <h2>Historial de cotizaciones</h2>
   <table id="tabla-historial">
-    <thead><tr><th>Fecha</th><th>Total</th></tr></thead>
+    <thead><tr><th>Fecha</th><th>Total</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
 </section>
@@ -277,8 +277,31 @@ async function cargarHistorial() {
   const cotizaciones = await pedir("/cotizaciones");
   const cuerpo = document.querySelector("#tabla-historial tbody");
   cuerpo.innerHTML = cotizaciones.map(c => `
-    <tr><td>${new Date(c.fecha).toLocaleString("es-CL")}</td><td>$${c.total}</td></tr>
-  `).join("") || "<tr><td colspan='2'>Todavía no hay cotizaciones.</td></tr>";
+    <tr>
+      <td>${new Date(c.fecha).toLocaleString("es-CL")}</td>
+      <td>$${c.total}</td>
+      <td><button onclick="descargarPdf('${c.id}')">PDF</button></td>
+    </tr>
+  `).join("") || "<tr><td colspan='3'>Todavía no hay cotizaciones.</td></tr>";
+}
+
+async function descargarPdf(id) {
+  const respuesta = await fetch(API + "/cotizaciones/" + id + "/pdf", {
+    headers: { "Authorization": "Bearer " + token },
+  });
+  if (!respuesta.ok) {
+    alert("No se pudo generar el PDF (" + respuesta.status + ").");
+    return;
+  }
+  const blob = await respuesta.blob();
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = "cotizacion_" + id.slice(0, 8) + ".pdf";
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
 }
 
 // Al cargar la página: si ya había sesión guardada, entrar directo.
