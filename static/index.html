@@ -55,6 +55,7 @@
     <span id="texto-usuario"></span>
     <button onclick="cerrarSesion()">Cerrar sesión</button>
   </div>
+  <p class="error" id="panel-error"></p>
 
   <h2>Cotizar</h2>
   <fieldset>
@@ -157,8 +158,13 @@ async function entrarAlPanel() {
   const yo = await pedir("/auth/yo");
   document.getElementById("texto-usuario").textContent = yo.nombre + " — " + yo.email + " (" + yo.rol + ")";
   mostrarApp(true);
-  await cargarCatalogo();
-  await cargarHistorial();
+  document.getElementById("panel-error").textContent = "";
+  try {
+    await cargarCatalogo();
+    await cargarHistorial();
+  } catch (error) {
+    document.getElementById("panel-error").textContent = "No se pudo cargar el catálogo: " + error.message;
+  }
 }
 
 async function cargarCatalogo() {

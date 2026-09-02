@@ -191,7 +191,7 @@ def listar_metales(empresa_id: str) -> list[dict]:
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [dict(fila) for fila in filas]
+        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
 
 
 def listar_tipos_joya(empresa_id: str) -> list[dict]:
@@ -204,7 +204,7 @@ def listar_tipos_joya(empresa_id: str) -> list[dict]:
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [dict(fila) for fila in filas]
+        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
 
 
 def listar_impuestos(empresa_id: str) -> list[dict]:
@@ -217,7 +217,7 @@ def listar_impuestos(empresa_id: str) -> list[dict]:
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [dict(fila) for fila in filas]
+        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
 
 
 def listar_forma_pago(empresa_id: str) -> list[dict]:
@@ -230,7 +230,7 @@ def listar_forma_pago(empresa_id: str) -> list[dict]:
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [dict(fila) for fila in filas]
+        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
 
 
 def obtener_metal_de_empresa(empresa_id: str, metal_id: str) -> dict | None:
