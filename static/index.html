@@ -307,14 +307,19 @@ function limpiarFormularioCliente() {
 }
 
 async function guardarCliente() {
+  const nombre = document.getElementById("cli-nombre").value.trim();
+  document.getElementById("cli-error").textContent = "";
+  if (!nombre) {
+    document.getElementById("cli-error").textContent = "El nombre es obligatorio.";
+    return;
+  }
   const cuerpo = {
-    nombre: document.getElementById("cli-nombre").value,
+    nombre,
     telefono: document.getElementById("cli-telefono").value || null,
     email: document.getElementById("cli-email").value || null,
     direccion: document.getElementById("cli-direccion").value || null,
     rut: document.getElementById("cli-rut").value || null,
   };
-  document.getElementById("cli-error").textContent = "";
   try {
     if (clienteEditandoId) {
       await pedir("/clientes/" + clienteEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
