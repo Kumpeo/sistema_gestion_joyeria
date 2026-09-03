@@ -39,6 +39,11 @@
   body.modo-admin #barra-usuario::before { content: "🛠️ Admin central"; font-weight: bold; font-size: 0.85rem; display: block; color: #8a6d00; }
   body.modo-empresa #barra-usuario { background: #eef6ff; border: 1px solid #b8d4f0; }
   body.modo-empresa #barra-usuario::before { content: "🏪 Tu negocio"; font-weight: bold; font-size: 0.85rem; display: block; color: #1a4d8a; }
+  #tabs-app { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 1rem; border-bottom: 1px solid #ddd; padding-bottom: 0.6rem; }
+  #tabs-app .tab-boton { margin: 0; padding: 0.5rem 0.9rem; background: #eee; border: 1px solid #ddd; border-radius: 6px; color: #333; }
+  #tabs-app .tab-boton.activo { background: #1a4d8a; color: #fff; border-color: #1a4d8a; }
+  .tab-contenido { display: none; }
+  .tab-contenido.activa { display: block; }
 </style>
 </head>
 <body>
@@ -75,6 +80,14 @@
   </div>
   <p class="error" id="panel-error"></p>
 
+  <nav id="tabs-app">
+    <button class="tab-boton" id="tab-boton-cotizar" onclick="mostrarTabApp('cotizar')">Cotizar</button>
+    <button class="tab-boton" id="tab-boton-catalogo" onclick="mostrarTabApp('catalogo')">Catálogo</button>
+    <button class="tab-boton" id="tab-boton-proveedores" onclick="mostrarTabApp('proveedores')">Proveedores</button>
+    <button class="tab-boton" id="tab-boton-materiales" onclick="mostrarTabApp('materiales')">Materiales</button>
+  </nav>
+
+  <div id="tab-cotizar" class="tab-contenido">
   <h2>Clientes</h2>
   <fieldset>
     <div class="fila">
@@ -128,8 +141,9 @@
     <tbody></tbody>
   </table>
 
-  <h2>Catálogo</h2>
+  </div>
 
+  <div id="tab-catalogo" class="tab-contenido">
   <h3>Metales</h3>
   <fieldset>
     <div class="fila">
@@ -195,6 +209,9 @@
     <tbody></tbody>
   </table>
 
+  </div>
+
+  <div id="tab-proveedores" class="tab-contenido">
   <h2>Proveedores</h2>
   <fieldset>
     <div class="fila">
@@ -216,6 +233,9 @@
     <tbody></tbody>
   </table>
 
+  </div>
+
+  <div id="tab-materiales" class="tab-contenido">
   <h2>Materiales</h2>
   <fieldset>
     <div class="fila">
@@ -238,6 +258,7 @@
     <thead><tr><th>Nombre</th><th>Unidad</th><th>Costo</th><th>Proveedor</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
+  </div>
 </section>
 
 <section id="panel-admin">
@@ -415,10 +436,18 @@ function cerrarSesion() {
   mostrarPanel("sesion");
 }
 
+function mostrarTabApp(nombre) {
+  ["cotizar", "catalogo", "proveedores", "materiales"].forEach(tab => {
+    document.getElementById("tab-" + tab).classList.toggle("activa", tab === nombre);
+    document.getElementById("tab-boton-" + tab).classList.toggle("activo", tab === nombre);
+  });
+}
+
 async function entrarAlPanel() {
   const yo = await pedir("/auth/yo");
   document.getElementById("texto-usuario").textContent = yo.nombre + " — " + yo.email + " (" + yo.rol + ")";
   mostrarPanel("app");
+  mostrarTabApp("cotizar");
   document.getElementById("panel-error").textContent = "";
   try {
     await cargarClientes();
