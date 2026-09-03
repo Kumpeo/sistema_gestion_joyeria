@@ -104,13 +104,80 @@
     <thead><tr><th>Fecha</th><th>Cliente</th><th>Total</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
+
+  <h2>Catálogo</h2>
+
+  <h3>Metales</h3>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre <input id="met-nombre"></label></div>
+      <div><label>Densidad (g/cm³) <input type="number" step="any" id="met-densidad"></label></div>
+      <div><label>Precio por gramo (CLP) <input type="number" step="any" id="met-precio"></label></div>
+    </div>
+    <button id="btn-metal" onclick="guardarMetal()">Agregar metal</button>
+    <button onclick="limpiarFormularioMetal()">Cancelar</button>
+    <p class="error" id="met-error"></p>
+  </fieldset>
+  <table id="tabla-metales">
+    <thead><tr><th>Nombre</th><th>Densidad</th><th>Precio/g</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Tipos de joya</h3>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre <input id="tj-nombre"></label></div>
+      <div><label>Fórmula <select id="tj-formula"></select></label></div>
+    </div>
+    <button id="btn-tipo-joya" onclick="guardarTipoJoya()">Agregar tipo de joya</button>
+    <button onclick="limpiarFormularioTipoJoya()">Cancelar</button>
+    <p class="error" id="tj-error"></p>
+  </fieldset>
+  <table id="tabla-tipos-joya">
+    <thead><tr><th>Nombre</th><th>Fórmula</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Impuestos</h3>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre <input id="imp-nombre"></label></div>
+      <div><label>Porcentaje (%) <input type="number" step="any" id="imp-porcentaje"></label></div>
+    </div>
+    <label style="display:flex; align-items:center; gap:0.4rem;">
+      <input type="checkbox" id="imp-activo-defecto" style="width:auto;"> Incluido por defecto en nuevas cotizaciones
+    </label>
+    <button id="btn-impuesto" onclick="guardarImpuesto()">Agregar impuesto</button>
+    <button onclick="limpiarFormularioImpuesto()">Cancelar</button>
+    <p class="error" id="imp-error"></p>
+  </fieldset>
+  <table id="tabla-impuestos-admin">
+    <thead><tr><th>Nombre</th><th>Porcentaje</th><th>Por defecto</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Forma de pago (cuotas)</h3>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre de la cuota <input id="cuo-nombre"></label></div>
+      <div><label>Porcentaje (%) <input type="number" step="any" id="cuo-porcentaje"></label></div>
+    </div>
+    <label>Descripción (opcional) <input id="cuo-descripcion"></label>
+    <button id="btn-cuota" onclick="guardarCuota()">Agregar cuota</button>
+    <button onclick="limpiarFormularioCuota()">Cancelar</button>
+    <p class="error" id="cuo-error"></p>
+  </fieldset>
+  <table id="tabla-forma-pago-admin">
+    <thead><tr><th>Nombre</th><th>Porcentaje</th><th>Descripción</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
 </section>
 
 <script>
 const API = ""; // mismo origen
 
 let token = localStorage.getItem("token") || null;
-let catalogo = { tiposJoya: [], metales: [], impuestos: [] };
+let catalogo = { tiposJoya: [], metales: [], impuestos: [], formaPago: [], formulas: [] };
 
 function textoDeError(detail, status) {
   if (!detail) return "Error inesperado (" + status + ")";
@@ -192,12 +259,14 @@ async function entrarAlPanel() {
 }
 
 async function cargarCatalogo() {
-  const [tiposJoya, metales, impuestos] = await Promise.all([
+  const [tiposJoya, metales, impuestos, formaPago, formulas] = await Promise.all([
     pedir("/catalogo/tipos-joya"),
     pedir("/catalogo/metales"),
     pedir("/catalogo/impuestos"),
+    pedir("/catalogo/forma-pago"),
+    pedir("/catalogo/formulas-disponibles"),
   ]);
-  catalogo = { tiposJoya, metales, impuestos };
+  catalogo = { tiposJoya, metales, impuestos, formaPago, formulas };
 
   const selectTipo = document.getElementById("cot-tipo-joya");
   selectTipo.innerHTML = tiposJoya.map(t => `<option value="${t.id}">${t.nombre}</option>`).join("");
@@ -213,7 +282,11 @@ async function cargarCatalogo() {
     </label>
   `).join("");
 
+  const selectFormula = document.getElementById("tj-formula");
+  selectFormula.innerHTML = formulas.map(f => `<option value="${f.clave}">${f.etiqueta}</option>`).join("");
+
   cambioTipoJoya();
+  renderCatalogoAdmin();
 }
 
 function cambioTipoJoya() {
@@ -415,6 +488,277 @@ async function descargarPdf(id) {
   enlace.click();
   enlace.remove();
   URL.revokeObjectURL(url);
+}
+
+let metalEditandoId = null;
+let tipoJoyaEditandoId = null;
+let impuestoEditandoId = null;
+let cuotaEditandoId = null;
+
+function renderCatalogoAdmin() {
+  renderMetales();
+  renderTiposJoya();
+  renderImpuestosAdmin();
+  renderFormaPagoAdmin();
+}
+
+// ---- Metales ----
+
+function renderMetales() {
+  const cuerpo = document.querySelector("#tabla-metales tbody");
+  cuerpo.innerHTML = catalogo.metales.map(m => `
+    <tr>
+      <td>${m.nombre}</td>
+      <td>${m.densidad}</td>
+      <td>$${m.precio_por_gramo}</td>
+      <td>
+        <button onclick="editarMetal('${m.id}')">Editar</button>
+        <button onclick="eliminarMetalClick('${m.id}')">Eliminar</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='4'>Todavía no hay metales.</td></tr>";
+}
+
+function editarMetal(id) {
+  const metal = catalogo.metales.find(m => m.id === id);
+  if (!metal) return;
+  metalEditandoId = id;
+  document.getElementById("met-nombre").value = metal.nombre || "";
+  document.getElementById("met-densidad").value = metal.densidad;
+  document.getElementById("met-precio").value = metal.precio_por_gramo;
+  document.getElementById("btn-metal").textContent = "Guardar cambios";
+}
+
+function limpiarFormularioMetal() {
+  metalEditandoId = null;
+  ["met-nombre", "met-densidad", "met-precio"].forEach(id => { document.getElementById(id).value = ""; });
+  document.getElementById("btn-metal").textContent = "Agregar metal";
+  document.getElementById("met-error").textContent = "";
+}
+
+async function guardarMetal() {
+  document.getElementById("met-error").textContent = "";
+  const cuerpo = {
+    nombre: document.getElementById("met-nombre").value.trim(),
+    densidad: parseFloat(document.getElementById("met-densidad").value) || 0,
+    precio_por_gramo: parseFloat(document.getElementById("met-precio").value) || 0,
+  };
+  try {
+    if (metalEditandoId) {
+      await pedir("/catalogo/metales/" + metalEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+    } else {
+      await pedir("/catalogo/metales", { method: "POST", body: JSON.stringify(cuerpo) });
+    }
+    limpiarFormularioMetal();
+    await cargarCatalogo();
+  } catch (error) {
+    document.getElementById("met-error").textContent = error.message;
+  }
+}
+
+async function eliminarMetalClick(id) {
+  if (!confirm("¿Eliminar este metal?")) return;
+  try {
+    await pedir("/catalogo/metales/" + id, { method: "DELETE" });
+    if (metalEditandoId === id) limpiarFormularioMetal();
+    await cargarCatalogo();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+// ---- Tipos de joya ----
+
+function renderTiposJoya() {
+  const cuerpo = document.querySelector("#tabla-tipos-joya tbody");
+  cuerpo.innerHTML = catalogo.tiposJoya.map(t => `
+    <tr>
+      <td>${t.nombre}</td>
+      <td>${(catalogo.formulas.find(f => f.clave === t.formula_clave) || {}).etiqueta || t.formula_clave}</td>
+      <td>
+        <button onclick="editarTipoJoya('${t.id}')">Editar</button>
+        <button onclick="eliminarTipoJoyaClick('${t.id}')">Eliminar</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='3'>Todavía no hay tipos de joya.</td></tr>";
+}
+
+function editarTipoJoya(id) {
+  const tipo = catalogo.tiposJoya.find(t => t.id === id);
+  if (!tipo) return;
+  tipoJoyaEditandoId = id;
+  document.getElementById("tj-nombre").value = tipo.nombre || "";
+  document.getElementById("tj-formula").value = tipo.formula_clave;
+  document.getElementById("btn-tipo-joya").textContent = "Guardar cambios";
+}
+
+function limpiarFormularioTipoJoya() {
+  tipoJoyaEditandoId = null;
+  document.getElementById("tj-nombre").value = "";
+  document.getElementById("btn-tipo-joya").textContent = "Agregar tipo de joya";
+  document.getElementById("tj-error").textContent = "";
+}
+
+async function guardarTipoJoya() {
+  document.getElementById("tj-error").textContent = "";
+  const cuerpo = {
+    nombre: document.getElementById("tj-nombre").value.trim(),
+    formula_clave: document.getElementById("tj-formula").value,
+  };
+  try {
+    if (tipoJoyaEditandoId) {
+      await pedir("/catalogo/tipos-joya/" + tipoJoyaEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+    } else {
+      await pedir("/catalogo/tipos-joya", { method: "POST", body: JSON.stringify(cuerpo) });
+    }
+    limpiarFormularioTipoJoya();
+    await cargarCatalogo();
+  } catch (error) {
+    document.getElementById("tj-error").textContent = error.message;
+  }
+}
+
+async function eliminarTipoJoyaClick(id) {
+  if (!confirm("¿Eliminar este tipo de joya?")) return;
+  try {
+    await pedir("/catalogo/tipos-joya/" + id, { method: "DELETE" });
+    if (tipoJoyaEditandoId === id) limpiarFormularioTipoJoya();
+    await cargarCatalogo();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+// ---- Impuestos ----
+
+function renderImpuestosAdmin() {
+  const cuerpo = document.querySelector("#tabla-impuestos-admin tbody");
+  cuerpo.innerHTML = catalogo.impuestos.map(i => `
+    <tr>
+      <td>${i.nombre}</td>
+      <td>${i.porcentaje}%</td>
+      <td>${i.activo_por_defecto ? "Sí" : "No"}</td>
+      <td>
+        <button onclick="editarImpuesto('${i.id}')">Editar</button>
+        <button onclick="eliminarImpuestoClick('${i.id}')">Eliminar</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='4'>Todavía no hay impuestos.</td></tr>";
+}
+
+function editarImpuesto(id) {
+  const impuesto = catalogo.impuestos.find(i => i.id === id);
+  if (!impuesto) return;
+  impuestoEditandoId = id;
+  document.getElementById("imp-nombre").value = impuesto.nombre || "";
+  document.getElementById("imp-porcentaje").value = impuesto.porcentaje;
+  document.getElementById("imp-activo-defecto").checked = !!impuesto.activo_por_defecto;
+  document.getElementById("btn-impuesto").textContent = "Guardar cambios";
+}
+
+function limpiarFormularioImpuesto() {
+  impuestoEditandoId = null;
+  document.getElementById("imp-nombre").value = "";
+  document.getElementById("imp-porcentaje").value = "";
+  document.getElementById("imp-activo-defecto").checked = false;
+  document.getElementById("btn-impuesto").textContent = "Agregar impuesto";
+  document.getElementById("imp-error").textContent = "";
+}
+
+async function guardarImpuesto() {
+  document.getElementById("imp-error").textContent = "";
+  const cuerpo = {
+    nombre: document.getElementById("imp-nombre").value.trim(),
+    porcentaje: parseFloat(document.getElementById("imp-porcentaje").value) || 0,
+    activo_por_defecto: document.getElementById("imp-activo-defecto").checked,
+  };
+  try {
+    if (impuestoEditandoId) {
+      await pedir("/catalogo/impuestos/" + impuestoEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+    } else {
+      await pedir("/catalogo/impuestos", { method: "POST", body: JSON.stringify(cuerpo) });
+    }
+    limpiarFormularioImpuesto();
+    await cargarCatalogo();
+  } catch (error) {
+    document.getElementById("imp-error").textContent = error.message;
+  }
+}
+
+async function eliminarImpuestoClick(id) {
+  if (!confirm("¿Eliminar este impuesto?")) return;
+  try {
+    await pedir("/catalogo/impuestos/" + id, { method: "DELETE" });
+    if (impuestoEditandoId === id) limpiarFormularioImpuesto();
+    await cargarCatalogo();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+// ---- Forma de pago (cuotas) ----
+
+function renderFormaPagoAdmin() {
+  const cuerpo = document.querySelector("#tabla-forma-pago-admin tbody");
+  cuerpo.innerHTML = catalogo.formaPago.map(c => `
+    <tr>
+      <td>${c.nombre_cuota}</td>
+      <td>${c.porcentaje}%</td>
+      <td>${c.descripcion || ""}</td>
+      <td>
+        <button onclick="editarCuota('${c.id}')">Editar</button>
+        <button onclick="eliminarCuotaClick('${c.id}')">Eliminar</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='4'>Todavía no hay cuotas configuradas.</td></tr>";
+}
+
+function editarCuota(id) {
+  const cuota = catalogo.formaPago.find(c => c.id === id);
+  if (!cuota) return;
+  cuotaEditandoId = id;
+  document.getElementById("cuo-nombre").value = cuota.nombre_cuota || "";
+  document.getElementById("cuo-porcentaje").value = cuota.porcentaje;
+  document.getElementById("cuo-descripcion").value = cuota.descripcion || "";
+  document.getElementById("btn-cuota").textContent = "Guardar cambios";
+}
+
+function limpiarFormularioCuota() {
+  cuotaEditandoId = null;
+  ["cuo-nombre", "cuo-porcentaje", "cuo-descripcion"].forEach(id => { document.getElementById(id).value = ""; });
+  document.getElementById("btn-cuota").textContent = "Agregar cuota";
+  document.getElementById("cuo-error").textContent = "";
+}
+
+async function guardarCuota() {
+  document.getElementById("cuo-error").textContent = "";
+  const cuerpo = {
+    nombre_cuota: document.getElementById("cuo-nombre").value.trim(),
+    porcentaje: parseFloat(document.getElementById("cuo-porcentaje").value) || 0,
+    descripcion: document.getElementById("cuo-descripcion").value || null,
+  };
+  try {
+    if (cuotaEditandoId) {
+      await pedir("/catalogo/forma-pago/" + cuotaEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+    } else {
+      await pedir("/catalogo/forma-pago", { method: "POST", body: JSON.stringify(cuerpo) });
+    }
+    limpiarFormularioCuota();
+    await cargarCatalogo();
+  } catch (error) {
+    document.getElementById("cuo-error").textContent = error.message;
+  }
+}
+
+async function eliminarCuotaClick(id) {
+  if (!confirm("¿Eliminar esta cuota?")) return;
+  try {
+    await pedir("/catalogo/forma-pago/" + id, { method: "DELETE" });
+    if (cuotaEditandoId === id) limpiarFormularioCuota();
+    await cargarCatalogo();
+  } catch (error) {
+    alert(error.message);
+  }
 }
 
 // Al cargar la página: si ya había sesión guardada, entrar directo.

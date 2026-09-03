@@ -10,6 +10,7 @@ al intentar usar la base de datos, no al arrancar la aplicación.
 import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 
 _engine: Engine | None = None
 
@@ -277,6 +278,249 @@ def obtener_tipo_joya_de_empresa(empresa_id: str, tipo_joya_id: str) -> dict | N
             {"empresa_id": empresa_id, "tipo_joya_id": tipo_joya_id},
         ).mappings().first()
         return dict(fila) if fila else None
+
+
+# ============================================================
+# Fase 4 (cierre): CRUD de catálogo — metales, tipos de joya,
+# impuestos y forma de pago — filtrado por empresa_id.
+# ============================================================
+
+
+def crear_metal(empresa_id: str, nombre: str, densidad: float, precio_por_gramo: float) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into metales (empresa_id, nombre, densidad, precio_por_gramo) "
+                "values (:empresa_id, :nombre, :densidad, :precio_por_gramo) "
+                "returning id, nombre, densidad, precio_por_gramo"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": nombre,
+                "densidad": densidad,
+                "precio_por_gramo": precio_por_gramo,
+            },
+        ).mappings().one()
+    return {
+        **dict(fila),
+        "id": str(fila["id"]),
+        "densidad": float(fila["densidad"]),
+        "precio_por_gramo": float(fila["precio_por_gramo"]),
+    }
+
+
+def actualizar_metal(
+    empresa_id: str, metal_id: str, nombre: str, densidad: float, precio_por_gramo: float
+) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update metales set nombre = :nombre, densidad = :densidad, "
+                "precio_por_gramo = :precio_por_gramo "
+                "where empresa_id = :empresa_id and id = :metal_id "
+                "returning id, nombre, densidad, precio_por_gramo"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "metal_id": metal_id,
+                "nombre": nombre,
+                "densidad": densidad,
+                "precio_por_gramo": precio_por_gramo,
+            },
+        ).mappings().first()
+    if not fila:
+        return None
+    return {
+        **dict(fila),
+        "id": str(fila["id"]),
+        "densidad": float(fila["densidad"]),
+        "precio_por_gramo": float(fila["precio_por_gramo"]),
+    }
+
+
+def eliminar_metal(empresa_id: str, metal_id: str) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        try:
+            resultado = conexion.execute(
+                text("delete from metales where empresa_id = :empresa_id and id = :metal_id"),
+                {"empresa_id": empresa_id, "metal_id": metal_id},
+            )
+        except IntegrityError as error:
+            raise ValueError(
+                "No se puede eliminar este metal porque ya fue usado en una o más cotizaciones."
+            ) from error
+    return resultado.rowcount > 0
+
+
+def crear_tipo_joya(empresa_id: str, nombre: str, formula_clave: str) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into tipos_joya (empresa_id, nombre, formula_clave) "
+                "values (:empresa_id, :nombre, :formula_clave) "
+                "returning id, nombre, formula_clave"
+            ),
+            {"empresa_id": empresa_id, "nombre": nombre, "formula_clave": formula_clave},
+        ).mappings().one()
+    return {**dict(fila), "id": str(fila["id"])}
+
+
+def actualizar_tipo_joya(
+    empresa_id: str, tipo_joya_id: str, nombre: str, formula_clave: str
+) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update tipos_joya set nombre = :nombre, formula_clave = :formula_clave "
+                "where empresa_id = :empresa_id and id = :tipo_joya_id "
+                "returning id, nombre, formula_clave"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "tipo_joya_id": tipo_joya_id,
+                "nombre": nombre,
+                "formula_clave": formula_clave,
+            },
+        ).mappings().first()
+    if not fila:
+        return None
+    return {**dict(fila), "id": str(fila["id"])}
+
+
+def eliminar_tipo_joya(empresa_id: str, tipo_joya_id: str) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        try:
+            resultado = conexion.execute(
+                text(
+                    "delete from tipos_joya where empresa_id = :empresa_id and id = :tipo_joya_id"
+                ),
+                {"empresa_id": empresa_id, "tipo_joya_id": tipo_joya_id},
+            )
+        except IntegrityError as error:
+            raise ValueError(
+                "No se puede eliminar este tipo de joya porque ya fue usado en una o más cotizaciones."
+            ) from error
+    return resultado.rowcount > 0
+
+
+def crear_impuesto(empresa_id: str, nombre: str, porcentaje: float, activo_por_defecto: bool) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into impuestos_config (empresa_id, nombre, porcentaje, activo_por_defecto) "
+                "values (:empresa_id, :nombre, :porcentaje, :activo_por_defecto) "
+                "returning id, nombre, porcentaje, activo_por_defecto"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": nombre,
+                "porcentaje": porcentaje,
+                "activo_por_defecto": activo_por_defecto,
+            },
+        ).mappings().one()
+    return {**dict(fila), "id": str(fila["id"]), "porcentaje": float(fila["porcentaje"])}
+
+
+def actualizar_impuesto(
+    empresa_id: str, impuesto_id: str, nombre: str, porcentaje: float, activo_por_defecto: bool
+) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update impuestos_config set nombre = :nombre, porcentaje = :porcentaje, "
+                "activo_por_defecto = :activo_por_defecto "
+                "where empresa_id = :empresa_id and id = :impuesto_id "
+                "returning id, nombre, porcentaje, activo_por_defecto"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "impuesto_id": impuesto_id,
+                "nombre": nombre,
+                "porcentaje": porcentaje,
+                "activo_por_defecto": activo_por_defecto,
+            },
+        ).mappings().first()
+    if not fila:
+        return None
+    return {**dict(fila), "id": str(fila["id"]), "porcentaje": float(fila["porcentaje"])}
+
+
+def eliminar_impuesto(empresa_id: str, impuesto_id: str) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text(
+                "delete from impuestos_config where empresa_id = :empresa_id and id = :impuesto_id"
+            ),
+            {"empresa_id": empresa_id, "impuesto_id": impuesto_id},
+        )
+    return resultado.rowcount > 0
+
+
+def crear_forma_pago_cuota(
+    empresa_id: str, nombre_cuota: str, porcentaje: float, descripcion: str | None
+) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into forma_pago_config (empresa_id, nombre_cuota, porcentaje, descripcion) "
+                "values (:empresa_id, :nombre_cuota, :porcentaje, :descripcion) "
+                "returning id, nombre_cuota, porcentaje, descripcion"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre_cuota": nombre_cuota,
+                "porcentaje": porcentaje,
+                "descripcion": descripcion,
+            },
+        ).mappings().one()
+    return {**dict(fila), "id": str(fila["id"]), "porcentaje": float(fila["porcentaje"])}
+
+
+def actualizar_forma_pago_cuota(
+    empresa_id: str, cuota_id: str, nombre_cuota: str, porcentaje: float, descripcion: str | None
+) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update forma_pago_config set nombre_cuota = :nombre_cuota, "
+                "porcentaje = :porcentaje, descripcion = :descripcion "
+                "where empresa_id = :empresa_id and id = :cuota_id "
+                "returning id, nombre_cuota, porcentaje, descripcion"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "cuota_id": cuota_id,
+                "nombre_cuota": nombre_cuota,
+                "porcentaje": porcentaje,
+                "descripcion": descripcion,
+            },
+        ).mappings().first()
+    if not fila:
+        return None
+    return {**dict(fila), "id": str(fila["id"]), "porcentaje": float(fila["porcentaje"])}
+
+
+def eliminar_forma_pago_cuota(empresa_id: str, cuota_id: str) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text(
+                "delete from forma_pago_config where empresa_id = :empresa_id and id = :cuota_id"
+            ),
+            {"empresa_id": empresa_id, "cuota_id": cuota_id},
+        )
+    return resultado.rowcount > 0
 
 
 # ============================================================

@@ -12,7 +12,19 @@ from fastapi.responses import Response
 from auth.esquemas import UsuarioActual
 from auth.rutas import obtener_usuario_desde_token
 from base_datos.conexion import (
+    actualizar_forma_pago_cuota,
+    actualizar_impuesto,
+    actualizar_metal,
+    actualizar_tipo_joya,
     crear_cotizacion,
+    crear_forma_pago_cuota,
+    crear_impuesto,
+    crear_metal,
+    crear_tipo_joya,
+    eliminar_forma_pago_cuota,
+    eliminar_impuesto,
+    eliminar_metal,
+    eliminar_tipo_joya,
     listar_cotizaciones,
     listar_forma_pago,
     listar_impuestos,
@@ -24,7 +36,7 @@ from base_datos.conexion import (
     obtener_tipo_joya_de_empresa,
 )
 from motor_calculo.calculadora import calcular_forma_pago, calcular_precio_final
-from motor_calculo.formulas_joyas import METADATA_POR_FORMULA
+from motor_calculo.formulas_joyas import ETIQUETA_POR_FORMULA, FORMULAS_DISPONIBLES, METADATA_POR_FORMULA
 from pdf.generador import generar_pdf_cotizacion
 
 from .esquemas import (
@@ -32,18 +44,36 @@ from .esquemas import (
     CalculoCotizacionOut,
     CotizacionGuardadaOut,
     CotizacionResumenOut,
+    CuotaIn,
     CuotaOut,
+    FormulaDisponibleOut,
     GuardarCotizacionIn,
+    ImpuestoIn,
     ImpuestoOut,
+    MetalIn,
     MetalOut,
+    TipoJoyaIn,
     TipoJoyaOut,
 )
 
 router = APIRouter(tags=["catálogo y cotizaciones"])
 
 
-# ---------- Catálogo (solo lectura por ahora — Fase 4 es cotizar; editar el
-#             catálogo desde la interfaz es una extensión natural después) ----------
+# ---------- Catálogo: lectura y administración (crear/editar/eliminar) ----------
+
+@router.get("/catalogo/formulas-disponibles", response_model=list[FormulaDisponibleOut])
+def obtener_formulas_disponibles(usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+    """Lista las fórmulas de gramaje que existen en el sistema, para elegir al crear un tipo de joya."""
+    return [
+        {
+            "clave": clave,
+            "etiqueta": ETIQUETA_POR_FORMULA.get(clave, clave),
+            "campos_requeridos": METADATA_POR_FORMULA.get(clave, {}).get("campos_requeridos", []),
+            "descripcion_campos": METADATA_POR_FORMULA.get(clave, {}).get("descripcion_campos", {}),
+        }
+        for clave in FORMULAS_DISPONIBLES
+    ]
+
 
 @router.get("/catalogo/metales", response_model=list[MetalOut])
 def obtener_metales(usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
@@ -70,6 +100,164 @@ def obtener_impuestos(usuario: UsuarioActual = Depends(obtener_usuario_desde_tok
 @router.get("/catalogo/forma-pago", response_model=list[CuotaOut])
 def obtener_forma_pago(usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
     return listar_forma_pago(usuario.empresa_id)
+
+
+# ---------- Metales: crear, editar, eliminar ----------
+
+@router.post("/catalogo/metales", response_model=MetalOut, status_code=status.HTTP_201_CREATED)
+def crear_metal_nuevo(datos: MetalIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+    return crear_metal(
+        empresa_id=usuario.empresa_id,
+        nombre=datos.nombre,
+        densidad=datos.densidad,
+        precio_por_gramo=datos.precio_por_gramo,
+    )
+
+
+@router.put("/catalogo/metales/{metal_id}", response_model=MetalOut)
+def actualizar_metal_existente(
+    metal_id: str, datos: MetalIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+):
+    actualizado = actualizar_metal(
+        empresa_id=usuario.empresa_id,
+        metal_id=metal_id,
+        nombre=datos.nombre,
+        densidad=datos.densidad,
+        precio_por_gramo=datos.precio_por_gramo,
+    )
+    if not actualizado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese metal no existe en tu catálogo.")
+    return actualizado
+
+
+@router.delete("/catalogo/metales/{metal_id}", status_code=status.HTTP_204_NO_CONTENT)
+def eliminar_metal_existente(metal_id: str, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+    try:
+        borrado = eliminar_metal(usuario.empresa_id, metal_id)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error))
+    if not borrado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese metal no existe en tu catálogo.")
+
+
+# ---------- Tipos de joya: crear, editar, eliminar ----------
+
+def _tipo_joya_con_metadata(tipo: dict) -> dict:
+    metadata = METADATA_POR_FORMULA.get(
+        tipo["formula_clave"], {"campos_requeridos": [], "descripcion_campos": {}}
+    )
+    return {**tipo, **metadata}
+
+
+@router.post("/catalogo/tipos-joya", response_model=TipoJoyaOut, status_code=status.HTTP_201_CREATED)
+def crear_tipo_joya_nuevo(
+    datos: TipoJoyaIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+):
+    creado = crear_tipo_joya(
+        empresa_id=usuario.empresa_id, nombre=datos.nombre, formula_clave=datos.formula_clave
+    )
+    return _tipo_joya_con_metadata(creado)
+
+
+@router.put("/catalogo/tipos-joya/{tipo_joya_id}", response_model=TipoJoyaOut)
+def actualizar_tipo_joya_existente(
+    tipo_joya_id: str, datos: TipoJoyaIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+):
+    actualizado = actualizar_tipo_joya(
+        empresa_id=usuario.empresa_id,
+        tipo_joya_id=tipo_joya_id,
+        nombre=datos.nombre,
+        formula_clave=datos.formula_clave,
+    )
+    if not actualizado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese tipo de joya no existe en tu catálogo.")
+    return _tipo_joya_con_metadata(actualizado)
+
+
+@router.delete("/catalogo/tipos-joya/{tipo_joya_id}", status_code=status.HTTP_204_NO_CONTENT)
+def eliminar_tipo_joya_existente(
+    tipo_joya_id: str, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+):
+    try:
+        borrado = eliminar_tipo_joya(usuario.empresa_id, tipo_joya_id)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error))
+    if not borrado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese tipo de joya no existe en tu catálogo.")
+
+
+# ---------- Impuestos: crear, editar, eliminar ----------
+
+@router.post("/catalogo/impuestos", response_model=ImpuestoOut, status_code=status.HTTP_201_CREATED)
+def crear_impuesto_nuevo(
+    datos: ImpuestoIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+):
+    return crear_impuesto(
+        empresa_id=usuario.empresa_id,
+        nombre=datos.nombre,
+        porcentaje=datos.porcentaje,
+        activo_por_defecto=datos.activo_por_defecto,
+    )
+
+
+@router.put("/catalogo/impuestos/{impuesto_id}", response_model=ImpuestoOut)
+def actualizar_impuesto_existente(
+    impuesto_id: str, datos: ImpuestoIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+):
+    actualizado = actualizar_impuesto(
+        empresa_id=usuario.empresa_id,
+        impuesto_id=impuesto_id,
+        nombre=datos.nombre,
+        porcentaje=datos.porcentaje,
+        activo_por_defecto=datos.activo_por_defecto,
+    )
+    if not actualizado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese impuesto no existe en tu catálogo.")
+    return actualizado
+
+
+@router.delete("/catalogo/impuestos/{impuesto_id}", status_code=status.HTTP_204_NO_CONTENT)
+def eliminar_impuesto_existente(
+    impuesto_id: str, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+):
+    borrado = eliminar_impuesto(usuario.empresa_id, impuesto_id)
+    if not borrado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese impuesto no existe en tu catálogo.")
+
+
+# ---------- Forma de pago (cuotas): crear, editar, eliminar ----------
+
+@router.post("/catalogo/forma-pago", response_model=CuotaOut, status_code=status.HTTP_201_CREATED)
+def crear_cuota_nueva(datos: CuotaIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+    return crear_forma_pago_cuota(
+        empresa_id=usuario.empresa_id,
+        nombre_cuota=datos.nombre_cuota,
+        porcentaje=datos.porcentaje,
+        descripcion=datos.descripcion,
+    )
+
+
+@router.put("/catalogo/forma-pago/{cuota_id}", response_model=CuotaOut)
+def actualizar_cuota_existente(
+    cuota_id: str, datos: CuotaIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+):
+    actualizado = actualizar_forma_pago_cuota(
+        empresa_id=usuario.empresa_id,
+        cuota_id=cuota_id,
+        nombre_cuota=datos.nombre_cuota,
+        porcentaje=datos.porcentaje,
+        descripcion=datos.descripcion,
+    )
+    if not actualizado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cuota no existe en tu catálogo.")
+    return actualizado
+
+
+@router.delete("/catalogo/forma-pago/{cuota_id}", status_code=status.HTTP_204_NO_CONTENT)
+def eliminar_cuota_existente(cuota_id: str, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+    borrado = eliminar_forma_pago_cuota(usuario.empresa_id, cuota_id)
+    if not borrado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cuota no existe en tu catálogo.")
 
 
 # ---------- Cálculo de cotización ----------

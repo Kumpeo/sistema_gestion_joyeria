@@ -84,3 +84,10 @@ METADATA_POR_FORMULA = {
         },
     },
 }
+
+
+ETIQUETA_POR_FORMULA = {
+    "calcular_gramos_anillo": "Anillo (gramaje por talla y grosor)",
+    "calcular_gramos_pulsera_collar": "Pulsera o collar (gramaje por largo, ancho y alto)",
+    "calcular_servicio_fijo": "Servicio con precio fijo (no calcula gramaje)",
+}
