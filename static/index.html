@@ -13,8 +13,9 @@
   label { display: block; margin-top: 0.6rem; font-size: 0.9rem; }
   input, select { width: 100%; padding: 0.4rem; margin-top: 0.2rem; box-sizing: border-box; }
   button { margin-top: 1rem; padding: 0.6rem 1rem; cursor: pointer; }
-  .fila { display: flex; gap: 0.5rem; }
-  .fila > div { flex: 1; }
+  .fila { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  .fila > div, .fila > label { flex: 1 1 140px; }
+  .boton-primario { background: #1a4d8a; color: #fff; border: none; }
   #panel-sesion, #panel-app { display: none; }
   .error { color: #b00020; font-size: 0.9rem; }
   .resultado { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-top: 1rem; }
@@ -29,6 +30,15 @@
   .estado-activo { color: #1a7d1a; }
   .estado-inactivo { color: #b00020; }
   .link-secundario { background: none; border: none; color: #555; text-decoration: underline; padding: 0; margin-top: 0.6rem; font-size: 0.85rem; }
+  button:disabled { opacity: 0.6; cursor: wait; }
+  /* Franja de color en la barra superior, para que sea obvio en qué modo se está
+     trabajando sin tener que leer el texto: dorado = admin central, azul =
+     panel de tu negocio. */
+  #barra-usuario { border-radius: 8px; padding: 0.6rem 1rem; margin: -0.5rem -0.2rem 0.8rem; }
+  body.modo-admin #barra-usuario { background: #fff8e1; border: 1px solid #e6c200; }
+  body.modo-admin #barra-usuario::before { content: "🛠️ Admin central"; font-weight: bold; font-size: 0.85rem; display: block; color: #8a6d00; }
+  body.modo-empresa #barra-usuario { background: #eef6ff; border: 1px solid #b8d4f0; }
+  body.modo-empresa #barra-usuario::before { content: "🏪 Tu negocio"; font-weight: bold; font-size: 0.85rem; display: block; color: #1a4d8a; }
 </style>
 </head>
 <body>
@@ -40,7 +50,7 @@
     <legend>Iniciar sesión</legend>
     <label>Email <input type="email" id="login-email"></label>
     <label>Contraseña <input type="password" id="login-password"></label>
-    <button onclick="iniciarSesion()">Entrar</button>
+    <button onclick="conCarga(this, iniciarSesion)">Entrar</button>
     <p class="error" id="login-error"></p>
   </fieldset>
 </section>
@@ -63,7 +73,7 @@
       <div><label>RUT <input id="cli-rut"></label></div>
     </div>
     <label>Dirección <input id="cli-direccion"></label>
-    <button id="btn-cliente" onclick="guardarCliente()">Agregar cliente</button>
+    <button id="btn-cliente" onclick="conCarga(this, guardarCliente)">Agregar cliente</button>
     <button onclick="limpiarFormularioCliente()">Cancelar</button>
     <p class="error" id="cli-error"></p>
   </fieldset>
@@ -77,18 +87,22 @@
     <label>Cliente (opcional)
       <select id="cot-cliente"></select>
     </label>
-    <label>Tipo de joya
-      <select id="cot-tipo-joya" onchange="cambioTipoJoya()"></select>
-    </label>
-    <label>Metal
-      <select id="cot-metal"></select>
-    </label>
-    <div id="cot-dimensiones"></div>
-    <label>Mano de obra (CLP) <input type="number" id="cot-mano-obra" value="0"></label>
-    <label>Margen (%) <input type="number" id="cot-margen" value="0"></label>
+    <div class="fila">
+      <div><label>Tipo de joya
+        <select id="cot-tipo-joya" onchange="cambioTipoJoya()"></select>
+      </label></div>
+      <div><label>Metal
+        <select id="cot-metal"></select>
+      </label></div>
+    </div>
+    <div id="cot-dimensiones" class="fila"></div>
+    <div class="fila">
+      <div><label>Mano de obra (CLP) <input type="number" id="cot-mano-obra" value="0"></label></div>
+      <div><label>Margen (%) <input type="number" id="cot-margen" value="0"></label></div>
+    </div>
     <div id="cot-impuestos"></div>
-    <button onclick="calcular()">Calcular</button>
-    <button onclick="guardar()">Guardar cotización</button>
+    <button onclick="conCarga(this, calcular)">Calcular</button>
+    <button class="boton-primario" onclick="conCarga(this, guardar)">Guardar cotización</button>
     <p class="error" id="cot-error"></p>
   </fieldset>
   <p style="font-size:0.9em; color:#555;">La foto o boceto se agrega después de guardar, desde la columna "Foto" en el historial de abajo.</p>
@@ -110,7 +124,7 @@
       <div><label>Densidad (g/cm³) <input type="number" step="any" id="met-densidad"></label></div>
       <div><label>Precio por gramo (CLP) <input type="number" step="any" id="met-precio"></label></div>
     </div>
-    <button id="btn-metal" onclick="guardarMetal()">Agregar metal</button>
+    <button id="btn-metal" onclick="conCarga(this, guardarMetal)">Agregar metal</button>
     <button onclick="limpiarFormularioMetal()">Cancelar</button>
     <p class="error" id="met-error"></p>
   </fieldset>
@@ -125,7 +139,7 @@
       <div><label>Nombre <input id="tj-nombre"></label></div>
       <div><label>Fórmula <select id="tj-formula"></select></label></div>
     </div>
-    <button id="btn-tipo-joya" onclick="guardarTipoJoya()">Agregar tipo de joya</button>
+    <button id="btn-tipo-joya" onclick="conCarga(this, guardarTipoJoya)">Agregar tipo de joya</button>
     <button onclick="limpiarFormularioTipoJoya()">Cancelar</button>
     <p class="error" id="tj-error"></p>
   </fieldset>
@@ -143,7 +157,7 @@
     <label style="display:flex; align-items:center; gap:0.4rem;">
       <input type="checkbox" id="imp-activo-defecto" style="width:auto;"> Incluido por defecto en nuevas cotizaciones
     </label>
-    <button id="btn-impuesto" onclick="guardarImpuesto()">Agregar impuesto</button>
+    <button id="btn-impuesto" onclick="conCarga(this, guardarImpuesto)">Agregar impuesto</button>
     <button onclick="limpiarFormularioImpuesto()">Cancelar</button>
     <p class="error" id="imp-error"></p>
   </fieldset>
@@ -159,7 +173,7 @@
       <div><label>Porcentaje (%) <input type="number" step="any" id="cuo-porcentaje"></label></div>
     </div>
     <label>Descripción (opcional) <input id="cuo-descripcion"></label>
-    <button id="btn-cuota" onclick="guardarCuota()">Agregar cuota</button>
+    <button id="btn-cuota" onclick="conCarga(this, guardarCuota)">Agregar cuota</button>
     <button onclick="limpiarFormularioCuota()">Cancelar</button>
     <p class="error" id="cuo-error"></p>
   </fieldset>
@@ -171,7 +185,7 @@
 
 <section id="panel-admin">
   <div id="barra-usuario">
-    <span>Admin central</span>
+    <span></span>
     <button onclick="cerrarSesion()">Cerrar sesión</button>
   </div>
 
@@ -188,7 +202,7 @@
     <label>Contraseña inicial (dejar vacío para generar una automáticamente)
       <input type="password" id="art-password-admin">
     </label>
-    <button onclick="crearArtesano()">Crear cuenta de artesano</button>
+    <button onclick="conCarga(this, crearArtesano)">Crear cuenta de artesano</button>
     <p class="error" id="art-error"></p>
   </fieldset>
 
@@ -205,7 +219,7 @@
     <label>Elegir empresa
       <select id="admin-select-empresa"></select>
     </label>
-    <button onclick="verEmpresaSoloLectura()">Ver</button>
+    <button onclick="conCarga(this, verEmpresaSoloLectura)">Ver</button>
     <p class="error" id="admin-vista-error"></p>
   </fieldset>
   <div id="admin-vista-empresa"></div>
@@ -257,6 +271,26 @@ function mostrarPanel(panel) {
   document.getElementById("panel-sesion").style.display = panel === "sesion" ? "block" : "none";
   document.getElementById("panel-app").style.display = panel === "app" ? "block" : "none";
   document.getElementById("panel-admin").style.display = panel === "admin" ? "block" : "none";
+  // La clase en <body> pinta la barra superior de un color distinto según el
+  // modo (dorado admin / azul empresa) — así queda obvio de un vistazo dónde
+  // se está parado, sin tener que leer el texto.
+  document.body.className = panel === "admin" ? "modo-admin" : panel === "app" ? "modo-empresa" : "";
+}
+
+// Envuelve una acción async mostrando el botón como "Cargando…" y
+// deshabilitado mientras espera la respuesta del servidor — sin esto no
+// había ninguna señal de que el click hizo algo hasta que la respuesta
+// volvía, lo que en una conexión lenta se sentía como que no pasó nada.
+async function conCarga(boton, accion) {
+  const textoOriginal = boton.textContent;
+  boton.disabled = true;
+  boton.textContent = "Cargando…";
+  try {
+    await accion();
+  } finally {
+    boton.disabled = false;
+    boton.textContent = textoOriginal;
+  }
 }
 
 async function iniciarSesion() {
@@ -327,8 +361,8 @@ async function cargarArtesanos() {
       <td>${a.email_admin || "—"}</td>
       <td class="${a.activo ? 'estado-activo' : 'estado-inactivo'}">${a.activo ? "Activo" : "Desactivado"}</td>
       <td>
-        <button onclick="cambiarEstado('${a.id}', ${!a.activo})">${a.activo ? "Desactivar" : "Activar"}</button>
-        <button onclick="restablecerPassword('${a.id}')">Restablecer contraseña</button>
+        <button onclick="conCarga(this, () => cambiarEstado('${a.id}', ${!a.activo}))">${a.activo ? "Desactivar" : "Activar"}</button>
+        <button onclick="conCarga(this, () => restablecerPassword('${a.id}'))">Restablecer contraseña</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='5'>Todavía no hay artesanos.</td></tr>";
@@ -516,7 +550,7 @@ function renderClientes() {
       <td>${c.email || ""}</td>
       <td>
         <button onclick="editarCliente('${c.id}')">Editar</button>
-        <button onclick="eliminarClienteClick('${c.id}')">Eliminar</button>
+        <button onclick="conCarga(this, () => eliminarClienteClick('${c.id}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='4'>Todavía no hay clientes.</td></tr>";
@@ -632,10 +666,10 @@ async function cargarHistorial() {
       <td>$${c.total}</td>
       <td>
         ${c.tiene_imagen
-          ? `<button onclick="verImagenCotizacion('${c.id}')">Ver foto</button>`
+          ? `<button onclick="conCarga(this, () => verImagenCotizacion('${c.id}'))">Ver foto</button>`
           : `<input type="file" accept="image/*" onchange="subirImagenDesdeHistorial('${c.id}', this)">`}
       </td>
-      <td><button onclick="descargarPdf('${c.id}')">PDF</button></td>
+      <td><button onclick="conCarga(this, () => descargarPdf('${c.id}'))">PDF</button></td>
     </tr>
   `).join("") || "<tr><td colspan='5'>Todavía no hay cotizaciones.</td></tr>";
 }
@@ -656,11 +690,17 @@ async function verImagenCotizacion(id) {
 async function subirImagenDesdeHistorial(id, inputEl) {
   const archivo = inputEl.files[0];
   if (!archivo) return;
+  // El input de archivo no se puede deshabilitar y mostrar texto a la vez
+  // como un botón, así que durante la subida se reemplaza toda la celda por
+  // un texto — si falla, cargarHistorial() la reconstruye igual (queda el
+  // input de nuevo, listo para reintentar).
+  inputEl.parentElement.textContent = "Subiendo…";
   try {
     await subirArchivo("/cotizaciones/" + id + "/imagen", archivo);
     await cargarHistorial();
   } catch (error) {
     alert("No se pudo subir la foto: " + error.message);
+    await cargarHistorial();
   }
 }
 
@@ -706,7 +746,7 @@ function renderMetales() {
       <td>$${m.precio_por_gramo}</td>
       <td>
         <button onclick="editarMetal('${m.id}')">Editar</button>
-        <button onclick="eliminarMetalClick('${m.id}')">Eliminar</button>
+        <button onclick="conCarga(this, () => eliminarMetalClick('${m.id}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='4'>Todavía no hay metales.</td></tr>";
@@ -770,7 +810,7 @@ function renderTiposJoya() {
       <td>${(catalogo.formulas.find(f => f.clave === t.formula_clave) || {}).etiqueta || t.formula_clave}</td>
       <td>
         <button onclick="editarTipoJoya('${t.id}')">Editar</button>
-        <button onclick="eliminarTipoJoyaClick('${t.id}')">Eliminar</button>
+        <button onclick="conCarga(this, () => eliminarTipoJoyaClick('${t.id}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='3'>Todavía no hay tipos de joya.</td></tr>";
@@ -833,7 +873,7 @@ function renderImpuestosAdmin() {
       <td>${i.activo_por_defecto ? "Sí" : "No"}</td>
       <td>
         <button onclick="editarImpuesto('${i.id}')">Editar</button>
-        <button onclick="eliminarImpuestoClick('${i.id}')">Eliminar</button>
+        <button onclick="conCarga(this, () => eliminarImpuestoClick('${i.id}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='4'>Todavía no hay impuestos.</td></tr>";
@@ -900,7 +940,7 @@ function renderFormaPagoAdmin() {
       <td>${c.descripcion || ""}</td>
       <td>
         <button onclick="editarCuota('${c.id}')">Editar</button>
-        <button onclick="eliminarCuotaClick('${c.id}')">Eliminar</button>
+        <button onclick="conCarga(this, () => eliminarCuotaClick('${c.id}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='4'>Todavía no hay cuotas configuradas.</td></tr>";
