@@ -38,6 +38,7 @@ def subir_imagen(ruta: str, contenido: bytes, content_type: str) -> None:
         f"{url_base}/storage/v1/object/{NOMBRE_BUCKET}/{ruta}",
         headers={
             "Authorization": f"Bearer {key}",
+            "apikey": key,
             "Content-Type": content_type,
             "x-upsert": "true",
         },
@@ -53,7 +54,7 @@ def descargar_imagen(ruta: str) -> bytes | None:
     url_base, key = _config()
     respuesta = requests.get(
         f"{url_base}/storage/v1/object/{NOMBRE_BUCKET}/{ruta}",
-        headers={"Authorization": f"Bearer {key}"},
+        headers={"Authorization": f"Bearer {key}", "apikey": key},
         timeout=30,
     )
     if respuesta.status_code == 404:
@@ -68,6 +69,6 @@ def eliminar_imagen(ruta: str) -> None:
     url_base, key = _config()
     requests.delete(
         f"{url_base}/storage/v1/object/{NOMBRE_BUCKET}/{ruta}",
-        headers={"Authorization": f"Bearer {key}"},
+        headers={"Authorization": f"Bearer {key}", "apikey": key},
         timeout=30,
     )

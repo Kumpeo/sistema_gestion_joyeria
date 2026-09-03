@@ -92,11 +92,11 @@
     <label>Mano de obra (CLP) <input type="number" id="cot-mano-obra" value="0"></label>
     <label>Margen (%) <input type="number" id="cot-margen" value="0"></label>
     <div id="cot-impuestos"></div>
-    <label>Foto o boceto (opcional) <input type="file" id="cot-imagen-archivo" accept="image/*"></label>
     <button onclick="calcular()">Calcular</button>
     <button onclick="guardar()">Guardar cotización</button>
     <p class="error" id="cot-error"></p>
   </fieldset>
+  <p style="font-size:0.9em; color:#555;">La foto o boceto se agrega después de guardar, desde la columna "Foto" en el historial de abajo.</p>
 
   <div class="resultado" id="cot-resultado" style="display:none"></div>
 
@@ -467,18 +467,6 @@ async function guardar() {
   try {
     const guardada = await pedir("/cotizaciones", { method: "POST", body: JSON.stringify(armarPayload()) });
     mostrarResultado(guardada.calculo);
-
-    const inputImagen = document.getElementById("cot-imagen-archivo");
-    if (inputImagen.files[0]) {
-      try {
-        await subirArchivo("/cotizaciones/" + guardada.id + "/imagen", inputImagen.files[0]);
-        inputImagen.value = "";
-      } catch (error) {
-        document.getElementById("cot-error").textContent =
-          "La cotización se guardó, pero la foto no se pudo subir: " + error.message;
-      }
-    }
-
     await cargarHistorial();
   } catch (error) {
     document.getElementById("cot-error").textContent = error.message;
