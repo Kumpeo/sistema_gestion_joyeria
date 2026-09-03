@@ -10,12 +10,16 @@ endpoint futuro puede usarlo para filtrar todo por `empresa_id` sin volver
 a consultar la BD.
 """
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
 from base_datos.conexion import actualizar_password_usuario, obtener_usuario_por_email
 from correo.envio import enviar_correo
+
+_logger = logging.getLogger(__name__)
 
 from .esquemas import LoginDatos, MensajeOut, OlvidoPasswordIn, Token, UsuarioActual
 from .seguridad import crear_token, decodificar_token, generar_password_temporal, hashear_password, verificar_password
@@ -86,7 +90,12 @@ def olvide_password(datos: OlvidoPasswordIn):
                 "así que conviene que avises al administrador.</p>"
             ),
         )
-    except RuntimeError:
+    except RuntimeError as error:
+        # Se guarda en los logs de Render para poder diagnosticar (ej. Resend
+        # sin dominio verificado solo entrega al email de la cuenta) — al
+        # usuario igual le llega el mensaje genérico, nunca el detalle del
+        # error, para no filtrar información.
+        _logger.error("No se pudo enviar el correo de recuperación a %s: %s", datos.email, error)
         return mensaje_generico
 
     actualizar_password_usuario(usuario["id"], hashear_password(password_nueva))
