@@ -23,6 +23,12 @@
   td, th { text-align: left; padding: 0.3rem 0; border-bottom: 1px solid #eee; font-size: 0.9rem; }
   #barra-usuario { display: flex; justify-content: space-between; align-items: center; }
   #barra-usuario button { margin: 0; }
+  #panel-admin { display: none; }
+  .credencial-nueva { background: #fff8e1; border: 1px solid #e6c200; border-radius: 8px; padding: 1rem; margin-top: 1rem; font-size: 0.95rem; }
+  .credencial-nueva code { background: #fff; padding: 0.15rem 0.4rem; border-radius: 4px; border: 1px solid #ddd; font-size: 1rem; }
+  .estado-activo { color: #1a7d1a; }
+  .estado-inactivo { color: #b00020; }
+  .link-secundario { background: none; border: none; color: #555; text-decoration: underline; padding: 0; margin-top: 0.6rem; font-size: 0.85rem; }
 </style>
 </head>
 <body>
@@ -163,10 +169,53 @@
   </table>
 </section>
 
+<section id="panel-admin">
+  <div id="barra-usuario">
+    <span>Admin central</span>
+    <button onclick="cerrarSesion()">Cerrar sesión</button>
+  </div>
+
+  <h2>Nuevo artesano</h2>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre del negocio <input id="art-nombre-empresa"></label></div>
+      <div><label>RUT (opcional) <input id="art-rut-empresa"></label></div>
+    </div>
+    <div class="fila">
+      <div><label>Nombre del artesano <input id="art-nombre-admin"></label></div>
+      <div><label>Email <input type="email" id="art-email-admin"></label></div>
+    </div>
+    <label>Contraseña inicial (dejar vacío para generar una automáticamente)
+      <input type="password" id="art-password-admin">
+    </label>
+    <button onclick="crearArtesano()">Crear cuenta de artesano</button>
+    <p class="error" id="art-error"></p>
+  </fieldset>
+
+  <div id="credencial-nueva" style="display:none;"></div>
+
+  <h2>Artesanos</h2>
+  <table id="tabla-artesanos">
+    <thead><tr><th>Negocio</th><th>Artesano</th><th>Email</th><th>Estado</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Ver empresa (solo vista)</h2>
+  <fieldset>
+    <label>Elegir empresa
+      <select id="admin-select-empresa"></select>
+    </label>
+    <button onclick="verEmpresaSoloLectura()">Ver</button>
+    <p class="error" id="admin-vista-error"></p>
+  </fieldset>
+  <div id="admin-vista-empresa"></div>
+</section>
+
 <script>
 const API = ""; // mismo origen
 
 let token = localStorage.getItem("token") || null;
+let modoSesion = localStorage.getItem("modo_sesion") || null; // "empresa" | "admin"
 let catalogo = { tiposJoya: [], metales: [], impuestos: [], formaPago: [], formulas: [] };
 
 function textoDeError(detail, status) {
@@ -204,35 +253,55 @@ async function subirArchivo(ruta, archivo) {
   }
 }
 
-function mostrarApp(mostrar) {
-  document.getElementById("panel-sesion").style.display = mostrar ? "none" : "block";
-  document.getElementById("panel-app").style.display = mostrar ? "block" : "none";
+function mostrarPanel(panel) {
+  document.getElementById("panel-sesion").style.display = panel === "sesion" ? "block" : "none";
+  document.getElementById("panel-app").style.display = panel === "app" ? "block" : "none";
+  document.getElementById("panel-admin").style.display = panel === "admin" ? "block" : "none";
 }
 
 async function iniciarSesion() {
   const email = document.getElementById("login-email").value;
   const password = document.getElementById("login-password").value;
   document.getElementById("login-error").textContent = "";
+  // Un solo formulario para todos: primero se prueba como cuenta de empresa
+  // (artesano); si el email/contraseña no coincide con ninguna, se prueba
+  // como admin central. Así la persona no tiene que saber de antemano qué
+  // tipo de cuenta tiene.
   try {
     const datos = await pedir("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
     token = datos.access_token;
+    modoSesion = "empresa";
     localStorage.setItem("token", token);
+    localStorage.setItem("modo_sesion", modoSesion);
     await entrarAlPanel();
-  } catch (error) {
-    document.getElementById("login-error").textContent = error.message;
+    return;
+  } catch (errorEmpresa) {
+    try {
+      const datos = await pedir("/admin-central/login", { method: "POST", body: JSON.stringify({ email, password }) });
+      token = datos.access_token;
+      modoSesion = "admin";
+      localStorage.setItem("token", token);
+      localStorage.setItem("modo_sesion", modoSesion);
+      await entrarAlPanelAdmin();
+      return;
+    } catch (errorAdmin) {
+      document.getElementById("login-error").textContent = "Email o contraseña incorrectos.";
+    }
   }
 }
 
 function cerrarSesion() {
   token = null;
+  modoSesion = null;
   localStorage.removeItem("token");
-  mostrarApp(false);
+  localStorage.removeItem("modo_sesion");
+  mostrarPanel("sesion");
 }
 
 async function entrarAlPanel() {
   const yo = await pedir("/auth/yo");
   document.getElementById("texto-usuario").textContent = yo.nombre + " — " + yo.email + " (" + yo.rol + ")";
-  mostrarApp(true);
+  mostrarPanel("app");
   document.getElementById("panel-error").textContent = "";
   try {
     await cargarClientes();
@@ -240,6 +309,116 @@ async function entrarAlPanel() {
     await cargarHistorial();
   } catch (error) {
     document.getElementById("panel-error").textContent = "No se pudo cargar el catálogo: " + error.message;
+  }
+}
+
+async function entrarAlPanelAdmin() {
+  mostrarPanel("admin");
+  await cargarArtesanos();
+}
+
+async function cargarArtesanos() {
+  const artesanos = await pedir("/admin-central/artesanos");
+  const cuerpo = document.querySelector("#tabla-artesanos tbody");
+  cuerpo.innerHTML = artesanos.map(a => `
+    <tr>
+      <td>${a.nombre}</td>
+      <td>${a.nombre_admin || "—"}</td>
+      <td>${a.email_admin || "—"}</td>
+      <td class="${a.activo ? 'estado-activo' : 'estado-inactivo'}">${a.activo ? "Activo" : "Desactivado"}</td>
+      <td>
+        <button onclick="cambiarEstado('${a.id}', ${!a.activo})">${a.activo ? "Desactivar" : "Activar"}</button>
+        <button onclick="restablecerPassword('${a.id}')">Restablecer contraseña</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='5'>Todavía no hay artesanos.</td></tr>";
+
+  const select = document.getElementById("admin-select-empresa");
+  select.innerHTML = artesanos.map(a => `<option value="${a.id}">${a.nombre}</option>`).join("")
+    || "<option value=''>No hay empresas todavía</option>";
+}
+
+function mostrarCredencialNueva(emailAdmin, password, esNueva) {
+  const div = document.getElementById("credencial-nueva");
+  div.style.display = "block";
+  div.innerHTML = `
+    <div class="credencial-nueva">
+      <strong>${esNueva ? "Cuenta creada" : "Contraseña restablecida"}.</strong>
+      Copiá esto ahora — no se vuelve a mostrar:<br>
+      Email: <code>${emailAdmin}</code><br>
+      Contraseña: <code>${password}</code>
+    </div>
+  `;
+}
+
+async function crearArtesano() {
+  document.getElementById("art-error").textContent = "";
+  document.getElementById("credencial-nueva").style.display = "none";
+  const cuerpo = {
+    nombre_empresa: document.getElementById("art-nombre-empresa").value.trim(),
+    rut_empresa: document.getElementById("art-rut-empresa").value || null,
+    nombre_admin: document.getElementById("art-nombre-admin").value.trim(),
+    email_admin: document.getElementById("art-email-admin").value.trim(),
+    password_admin: document.getElementById("art-password-admin").value || null,
+  };
+  try {
+    const creado = await pedir("/admin-central/artesanos", { method: "POST", body: JSON.stringify(cuerpo) });
+    mostrarCredencialNueva(creado.email_admin, creado.password_admin, true);
+    ["art-nombre-empresa", "art-rut-empresa", "art-nombre-admin", "art-email-admin", "art-password-admin"].forEach(id => {
+      document.getElementById(id).value = "";
+    });
+    await cargarArtesanos();
+  } catch (error) {
+    document.getElementById("art-error").textContent = error.message;
+  }
+}
+
+async function cambiarEstado(id, activo) {
+  try {
+    await pedir("/admin-central/artesanos/" + id + "/estado", { method: "PATCH", body: JSON.stringify({ activo }) });
+    await cargarArtesanos();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+async function restablecerPassword(id) {
+  if (!confirm("¿Restablecer la contraseña de este artesano? La contraseña anterior deja de funcionar.")) return;
+  try {
+    const resultado = await pedir("/admin-central/artesanos/" + id + "/restablecer-password", { method: "POST" });
+    mostrarCredencialNueva(resultado.email_admin, resultado.password_nueva, false);
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+async function verEmpresaSoloLectura() {
+  const id = document.getElementById("admin-select-empresa").value;
+  const div = document.getElementById("admin-vista-empresa");
+  document.getElementById("admin-vista-error").textContent = "";
+  if (!id) return;
+  try {
+    const vista = await pedir("/admin-central/artesanos/" + id + "/vista");
+    div.innerHTML = `
+      <h2>${vista.nombre_empresa} — vista de solo lectura</h2>
+      <h3 style="font-size:1rem;">Clientes (${vista.clientes.length})</h3>
+      <table>
+        <thead><tr><th>Nombre</th><th>Teléfono</th><th>Email</th></tr></thead>
+        <tbody>${vista.clientes.map(cl => `<tr><td>${cl.nombre}</td><td>${cl.telefono || "—"}</td><td>${cl.email || "—"}</td></tr>`).join("") || "<tr><td colspan='3'>Sin clientes.</td></tr>"}</tbody>
+      </table>
+      <h3 style="font-size:1rem;">Cotizaciones (${vista.cotizaciones.length})</h3>
+      <table>
+        <thead><tr><th>Fecha</th><th>Cliente</th><th>Total</th></tr></thead>
+        <tbody>${vista.cotizaciones.map(co => `<tr><td>${new Date(co.fecha).toLocaleDateString()}</td><td>${co.cliente_nombre || "—"}</td><td>$${co.total}</td></tr>`).join("") || "<tr><td colspan='3'>Sin cotizaciones.</td></tr>"}</tbody>
+      </table>
+      <h3 style="font-size:1rem;">Catálogo</h3>
+      <p style="font-size:0.85rem; color:#666;">
+        ${vista.metales.length} metales, ${vista.tipos_joya.length} tipos de joya,
+        ${vista.impuestos.length} impuestos, ${vista.forma_pago.length} cuotas de forma de pago.
+      </p>
+    `;
+  } catch (error) {
+    document.getElementById("admin-vista-error").textContent = error.message;
   }
 }
 
@@ -775,12 +954,19 @@ async function eliminarCuotaClick(id) {
   }
 }
 
-// Al cargar la página: si ya había sesión guardada, entrar directo.
+// Al cargar la página: si ya había sesión guardada, entrar directo al panel
+// que corresponda según el tipo de cuenta (empresa o admin central).
 (async function inicio() {
-  if (token) {
-    try { await entrarAlPanel(); return; } catch (e) { token = null; localStorage.removeItem("token"); }
+  if (token && modoSesion === "admin") {
+    try { await entrarAlPanelAdmin(); return; } catch (e) { /* sigue abajo */ }
+  } else if (token && modoSesion === "empresa") {
+    try { await entrarAlPanel(); return; } catch (e) { /* sigue abajo */ }
   }
-  mostrarApp(false);
+  token = null;
+  modoSesion = null;
+  localStorage.removeItem("token");
+  localStorage.removeItem("modo_sesion");
+  mostrarPanel("sesion");
 })();
 </script>
 

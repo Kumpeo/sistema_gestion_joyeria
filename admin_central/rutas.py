@@ -27,6 +27,12 @@ from base_datos.conexion import (
     crear_administrador_central,
     crear_empresa_y_admin,
     listar_artesanos,
+    listar_clientes,
+    listar_cotizaciones,
+    listar_forma_pago,
+    listar_impuestos,
+    listar_metales,
+    listar_tipos_joya,
     obtener_administrador_central_por_email,
 )
 
@@ -149,6 +155,29 @@ def cambiar_estado_artesano(
     encontrado = actualizar_estado_empresa(empresa_id, datos.activo)
     if not encontrado:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese artesano no existe.")
+
+
+@router.get("/artesanos/{empresa_id}/vista")
+def ver_empresa_solo_lectura(empresa_id: str, _admin_id: str = Depends(obtener_admin_central_desde_token)):
+    """
+    Vista de solo lectura de los datos de un artesano — para que el admin central
+    pueda mirar el catálogo, los clientes y las cotizaciones de una empresa sin
+    tener que iniciar sesión como ella. No hay ningún endpoint de escritura acá:
+    esto es un panel de consulta, no una forma de operar la empresa por ella.
+    """
+    artesanos = {a["id"]: a for a in listar_artesanos()}
+    artesano = artesanos.get(empresa_id)
+    if not artesano:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese artesano no existe.")
+    return {
+        "nombre_empresa": artesano["nombre"],
+        "clientes": listar_clientes(empresa_id),
+        "cotizaciones": listar_cotizaciones(empresa_id),
+        "metales": listar_metales(empresa_id),
+        "tipos_joya": listar_tipos_joya(empresa_id),
+        "impuestos": listar_impuestos(empresa_id),
+        "forma_pago": listar_forma_pago(empresa_id),
+    }
 
 
 @router.post("/artesanos/{empresa_id}/restablecer-password", response_model=PasswordRestablecidaOut)
