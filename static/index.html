@@ -92,6 +92,7 @@
     <label>Mano de obra (CLP) <input type="number" id="cot-mano-obra" value="0"></label>
     <label>Margen (%) <input type="number" id="cot-margen" value="0"></label>
     <div id="cot-impuestos"></div>
+    <label>Foto o boceto (opcional) <input type="file" id="cot-imagen-archivo" accept="image/*"></label>
     <button onclick="calcular()">Calcular</button>
     <button onclick="guardar()">Guardar cotización</button>
     <p class="error" id="cot-error"></p>
@@ -101,7 +102,7 @@
 
   <h2>Historial de cotizaciones</h2>
   <table id="tabla-historial">
-    <thead><tr><th>Fecha</th><th>Cliente</th><th>Total</th><th></th></tr></thead>
+    <thead><tr><th>Fecha</th><th>Cliente</th><th>Total</th><th>Foto</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
 
@@ -198,6 +199,20 @@ async function pedir(ruta, opciones = {}) {
   const cuerpo = await respuesta.json().catch(() => ({}));
   if (!respuesta.ok) throw new Error(textoDeError(cuerpo.detail, respuesta.status));
   return cuerpo;
+}
+
+// Como pedir(), pero para subir un archivo (multipart/form-data) — no se puede fijar
+// Content-Type a mano, el navegador arma el boundary solo.
+async function subirArchivo(ruta, archivo) {
+  const formData = new FormData();
+  formData.append("archivo", archivo);
+  const cabeceras = {};
+  if (token) cabeceras["Authorization"] = "Bearer " + token;
+  const respuesta = await fetch(API + ruta, { method: "POST", headers: cabeceras, body: formData });
+  if (!respuesta.ok) {
+    const cuerpo = await respuesta.json().catch(() => ({}));
+    throw new Error(textoDeError(cuerpo.detail, respuesta.status));
+  }
 }
 
 function mostrarApp(mostrar) {
@@ -452,6 +467,18 @@ async function guardar() {
   try {
     const guardada = await pedir("/cotizaciones", { method: "POST", body: JSON.stringify(armarPayload()) });
     mostrarResultado(guardada.calculo);
+
+    const inputImagen = document.getElementById("cot-imagen-archivo");
+    if (inputImagen.files[0]) {
+      try {
+        await subirArchivo("/cotizaciones/" + guardada.id + "/imagen", inputImagen.files[0]);
+        inputImagen.value = "";
+      } catch (error) {
+        document.getElementById("cot-error").textContent =
+          "La cotización se guardó, pero la foto no se pudo subir: " + error.message;
+      }
+    }
+
     await cargarHistorial();
   } catch (error) {
     document.getElementById("cot-error").textContent = error.message;
@@ -466,9 +493,38 @@ async function cargarHistorial() {
       <td>${new Date(c.fecha).toLocaleString("es-CL")}</td>
       <td>${c.cliente_nombre || "—"}</td>
       <td>$${c.total}</td>
+      <td>
+        ${c.tiene_imagen
+          ? `<button onclick="verImagenCotizacion('${c.id}')">Ver foto</button>`
+          : `<input type="file" accept="image/*" onchange="subirImagenDesdeHistorial('${c.id}', this)">`}
+      </td>
       <td><button onclick="descargarPdf('${c.id}')">PDF</button></td>
     </tr>
-  `).join("") || "<tr><td colspan='4'>Todavía no hay cotizaciones.</td></tr>";
+  `).join("") || "<tr><td colspan='5'>Todavía no hay cotizaciones.</td></tr>";
+}
+
+async function verImagenCotizacion(id) {
+  const respuesta = await fetch(API + "/cotizaciones/" + id + "/imagen", {
+    headers: { "Authorization": "Bearer " + token },
+  });
+  if (!respuesta.ok) {
+    alert("No se pudo abrir la foto (" + respuesta.status + ").");
+    return;
+  }
+  const blob = await respuesta.blob();
+  const url = URL.createObjectURL(blob);
+  window.open(url, "_blank");
+}
+
+async function subirImagenDesdeHistorial(id, inputEl) {
+  const archivo = inputEl.files[0];
+  if (!archivo) return;
+  try {
+    await subirArchivo("/cotizaciones/" + id + "/imagen", archivo);
+    await cargarHistorial();
+  } catch (error) {
+    alert("No se pudo subir la foto: " + error.message);
+  }
 }
 
 async function descargarPdf(id) {

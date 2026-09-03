@@ -10,11 +10,32 @@ pieza "lego" independiente y fácil de probar por separado.
 import io
 from datetime import datetime
 
+from PIL import Image as ImagenPIL
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
+from reportlab.platypus import Image as ImagenPDF
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+ANCHO_MAXIMO_IMAGEN = 8 * cm
+ALTO_MAXIMO_IMAGEN = 8 * cm
+
+
+def _imagen_pdf_desde_bytes(imagen_bytes: bytes) -> ImagenPDF | None:
+    """Arma un flowable de imagen para el PDF, escalada para no pasarse del ancho/alto
+    máximo pero manteniendo su proporción original. Devuelve None si los bytes no se
+    pueden leer como imagen (archivo corrupto, formato no soportado, etc.)."""
+    try:
+        ancho_original, alto_original = ImagenPIL.open(io.BytesIO(imagen_bytes)).size
+    except Exception:
+        return None
+    if not ancho_original or not alto_original:
+        return None
+    factor = min(ANCHO_MAXIMO_IMAGEN / ancho_original, ALTO_MAXIMO_IMAGEN / alto_original, 1)
+    ancho_final = ancho_original * factor
+    alto_final = alto_original * factor
+    return ImagenPDF(io.BytesIO(imagen_bytes), width=ancho_final, height=alto_final)
 
 
 def _formatear_fecha(fecha_iso: str) -> str:
@@ -65,6 +86,12 @@ def generar_pdf_cotizacion(datos: dict) -> bytes:
     if dimensiones:
         elementos.append(Paragraph(f"Dimensiones: {dimensiones}", estilos["Normal"]))
     elementos.append(Spacer(1, 0.4 * cm))
+
+    if datos.get("imagen_bytes"):
+        imagen_pdf = _imagen_pdf_desde_bytes(datos["imagen_bytes"])
+        if imagen_pdf:
+            elementos.append(imagen_pdf)
+            elementos.append(Spacer(1, 0.4 * cm))
 
     filas_costos = [["Concepto", "Monto"]]
     filas_costos.append(["Subtotal (materiales + mano de obra)", _formatear_monto(datos["subtotal"])])

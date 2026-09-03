@@ -709,7 +709,7 @@ def obtener_cotizacion_completa(empresa_id: str, cotizacion_id: str) -> dict | N
         fila = conexion.execute(
             text(
                 "select c.id, c.fecha, c.margen_aplicado, c.impuestos_incluidos, "
-                "c.forma_pago, c.total, "
+                "c.forma_pago, c.total, c.imagen_path, "
                 "ci.dimensiones_json, ci.gramos_calculados, ci.mano_obra, ci.subtotal, "
                 "tj.nombre as tipo_joya_nombre, m.nombre as metal_nombre, "
                 "e.nombre as empresa_nombre, cl.nombre as cliente_nombre "
@@ -741,6 +741,7 @@ def obtener_cotizacion_completa(empresa_id: str, cotizacion_id: str) -> dict | N
             "impuestos_incluidos": _como_json(fila["impuestos_incluidos"]) or [],
             "forma_pago": _como_json(fila["forma_pago"]) or [],
             "total": float(fila["total"]),
+            "imagen_path": fila["imagen_path"],
         }
 
 
@@ -749,11 +750,47 @@ def listar_cotizaciones(empresa_id: str) -> list[dict]:
     with engine.connect() as conexion:
         filas = conexion.execute(
             text(
-                "select c.id, c.fecha, c.total, cl.nombre as cliente_nombre "
+                "select c.id, c.fecha, c.total, c.imagen_path, cl.nombre as cliente_nombre "
                 "from cotizaciones c "
                 "left join clientes cl on cl.id = c.cliente_id "
                 "where c.empresa_id = :empresa_id order by c.fecha desc"
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
-        return [{**dict(fila), "total": float(fila["total"])} for fila in filas]
+        return [
+            {
+                "id": str(fila["id"]),
+                "fecha": fila["fecha"],
+                "total": float(fila["total"]),
+                "cliente_nombre": fila["cliente_nombre"],
+                "tiene_imagen": bool(fila["imagen_path"]),
+            }
+            for fila in filas
+        ]
+
+
+def obtener_cotizacion_por_id(empresa_id: str, cotizacion_id: str) -> dict | None:
+    """Cotización mínima (id, imagen_path) para los endpoints de imagen — no trae el detalle completo."""
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select id, imagen_path from cotizaciones "
+                "where empresa_id = :empresa_id and id = :cotizacion_id"
+            ),
+            {"empresa_id": empresa_id, "cotizacion_id": cotizacion_id},
+        ).mappings().first()
+        return dict(fila) if fila else None
+
+
+def actualizar_imagen_cotizacion(empresa_id: str, cotizacion_id: str, imagen_path: str | None) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text(
+                "update cotizaciones set imagen_path = :imagen_path "
+                "where empresa_id = :empresa_id and id = :cotizacion_id"
+            ),
+            {"empresa_id": empresa_id, "cotizacion_id": cotizacion_id, "imagen_path": imagen_path},
+        )
+        return resultado.rowcount > 0

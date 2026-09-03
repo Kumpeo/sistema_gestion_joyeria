@@ -89,6 +89,7 @@ class CotizacionResumenOut(BaseModel):
     fecha: str
     total: float
     cliente_nombre: str | None = None
+    tiene_imagen: bool = False
 class MetalIn(BaseModel):
     nombre: str
     densidad: float

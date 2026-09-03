@@ -6,8 +6,12 @@ sale del token, no de nada que mande el cliente. Así una empresa nunca
 puede ver ni tocar el catálogo o las cotizaciones de otra.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import mimetypes
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import Response
+
+from almacenamiento.supabase_storage import descargar_imagen, eliminar_imagen, subir_imagen
 
 from auth.esquemas import UsuarioActual
 from auth.rutas import obtener_usuario_desde_token
@@ -30,8 +34,10 @@ from base_datos.conexion import (
     listar_impuestos,
     listar_metales,
     listar_tipos_joya,
+    actualizar_imagen_cotizacion,
     obtener_cliente_de_empresa,
     obtener_cotizacion_completa,
+    obtener_cotizacion_por_id,
     obtener_metal_de_empresa,
     obtener_tipo_joya_de_empresa,
 )
@@ -379,13 +385,83 @@ def obtener_cotizaciones(usuario: UsuarioActual = Depends(obtener_usuario_desde_
     filas = listar_cotizaciones(usuario.empresa_id)
     return [
         {
-            "id": str(f["id"]),
+            "id": f["id"],
             "fecha": f["fecha"].isoformat(),
             "total": f["total"],
             "cliente_nombre": f.get("cliente_nombre"),
+            "tiene_imagen": f["tiene_imagen"],
         }
         for f in filas
     ]
+
+
+# ---------- Fase 7: foto o boceto asociado a una cotización guardada ----------
+
+TIPOS_IMAGEN_PERMITIDOS = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+
+
+@router.post("/cotizaciones/{cotizacion_id}/imagen", status_code=status.HTTP_204_NO_CONTENT)
+async def subir_imagen_cotizacion(
+    cotizacion_id: str,
+    archivo: UploadFile = File(...),
+    usuario: UsuarioActual = Depends(obtener_usuario_desde_token),
+):
+    """Sube (o reemplaza) la foto/boceto de una cotización ya guardada, de esta empresa."""
+    cotizacion = obtener_cotizacion_por_id(usuario.empresa_id, cotizacion_id)
+    if not cotizacion:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cotización no existe.")
+
+    if archivo.content_type not in TIPOS_IMAGEN_PERMITIDOS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Solo se aceptan imágenes (JPEG, PNG, WEBP o GIF).",
+        )
+
+    extension = mimetypes.guess_extension(archivo.content_type) or ".jpg"
+    ruta = f"{usuario.empresa_id}/{cotizacion_id}{extension}"
+    contenido = await archivo.read()
+
+    try:
+        subir_imagen(ruta, contenido, archivo.content_type)
+    except RuntimeError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error))
+
+    actualizar_imagen_cotizacion(usuario.empresa_id, cotizacion_id, ruta)
+
+
+@router.get("/cotizaciones/{cotizacion_id}/imagen")
+def obtener_imagen_cotizacion(
+    cotizacion_id: str,
+    usuario: UsuarioActual = Depends(obtener_usuario_desde_token),
+):
+    """Devuelve los bytes de la imagen asociada a la cotización, de esta empresa."""
+    cotizacion = obtener_cotizacion_por_id(usuario.empresa_id, cotizacion_id)
+    if not cotizacion or not cotizacion.get("imagen_path"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cotización no tiene una imagen.")
+
+    try:
+        contenido = descargar_imagen(cotizacion["imagen_path"])
+    except RuntimeError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error))
+    if contenido is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "La imagen no se encontró en el almacenamiento.")
+
+    tipo, _ = mimetypes.guess_type(cotizacion["imagen_path"])
+    return Response(content=contenido, media_type=tipo or "application/octet-stream")
+
+
+@router.delete("/cotizaciones/{cotizacion_id}/imagen", status_code=status.HTTP_204_NO_CONTENT)
+def eliminar_imagen_cotizacion_existente(
+    cotizacion_id: str,
+    usuario: UsuarioActual = Depends(obtener_usuario_desde_token),
+):
+    """Quita la foto/boceto de una cotización (la cotización en sí no se toca)."""
+    cotizacion = obtener_cotizacion_por_id(usuario.empresa_id, cotizacion_id)
+    if not cotizacion:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cotización no existe.")
+    if cotizacion.get("imagen_path"):
+        eliminar_imagen(cotizacion["imagen_path"])
+        actualizar_imagen_cotizacion(usuario.empresa_id, cotizacion_id, None)
 
 
 # ---------- Fase 5: exportar una cotización guardada a PDF ----------
@@ -400,7 +476,14 @@ def descargar_pdf_cotizacion(
     if not datos:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cotización no existe.")
 
-    pdf_bytes = generar_pdf_cotizacion(datos)
+    imagen_bytes = None
+    if datos.get("imagen_path"):
+        try:
+            imagen_bytes = descargar_imagen(datos["imagen_path"])
+        except RuntimeError:
+            imagen_bytes = None  # el PDF se genera igual, solo sin la imagen
+
+    pdf_bytes = generar_pdf_cotizacion({**datos, "imagen_bytes": imagen_bytes})
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
