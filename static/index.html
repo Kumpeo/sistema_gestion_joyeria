@@ -194,6 +194,50 @@
     <thead><tr><th>Nombre</th><th>Porcentaje</th><th>Descripción</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
+
+  <h2>Proveedores</h2>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre <input id="prov-nombre"></label></div>
+      <div><label>RUT <input id="prov-rut"></label></div>
+    </div>
+    <div class="fila">
+      <div><label>Teléfono <input id="prov-telefono"></label></div>
+      <div><label>Email <input type="email" id="prov-email"></label></div>
+    </div>
+    <label>Dirección <input id="prov-direccion"></label>
+    <label>Notas <input id="prov-notas"></label>
+    <button id="btn-proveedor" onclick="conCarga(this, guardarProveedor)">Agregar proveedor</button>
+    <button onclick="limpiarFormularioProveedor()">Cancelar</button>
+    <p class="error" id="prov-error"></p>
+  </fieldset>
+  <table id="tabla-proveedores">
+    <thead><tr><th>Nombre</th><th>RUT</th><th>Teléfono</th><th>Email</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Materiales</h2>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre <input id="mat-nombre"></label></div>
+      <div><label>Unidad de medida <input id="mat-unidad" placeholder="gramo, unidad, metro..."></label></div>
+    </div>
+    <div class="fila">
+      <div><label>Costo unitario (CLP) <input type="number" step="any" id="mat-costo"></label></div>
+      <div><label>Proveedor (opcional)
+        <select id="mat-proveedor"><option value="">Sin proveedor</option></select>
+      </label></div>
+    </div>
+    <label>Descripción <input id="mat-descripcion"></label>
+    <label>Notas <input id="mat-notas"></label>
+    <button id="btn-material" onclick="conCarga(this, guardarMaterial)">Agregar material</button>
+    <button onclick="limpiarFormularioMaterial()">Cancelar</button>
+    <p class="error" id="mat-error"></p>
+  </fieldset>
+  <table id="tabla-materiales">
+    <thead><tr><th>Nombre</th><th>Unidad</th><th>Costo</th><th>Proveedor</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
 </section>
 
 <section id="panel-admin">
@@ -380,6 +424,8 @@ async function entrarAlPanel() {
     await cargarClientes();
     await cargarCatalogo();
     await cargarHistorial();
+    await cargarProveedores();
+    await cargarMateriales();
   } catch (error) {
     document.getElementById("panel-error").textContent = "No se pudo cargar el catálogo: " + error.message;
   }
@@ -617,6 +663,10 @@ function armarPayload() {
 
 let clientes = [];
 let clienteEditandoId = null;
+let proveedores = [];
+let proveedorEditandoId = null;
+let materiales = [];
+let materialEditandoId = null;
 
 async function cargarClientes() {
   clientes = await pedir("/clientes");
@@ -697,6 +747,187 @@ async function eliminarClienteClick(id) {
     await pedir("/clientes/" + id, { method: "DELETE" });
     if (clienteEditandoId === id) limpiarFormularioCliente();
     await cargarClientes();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+// ===== Proveedores =====
+
+async function cargarProveedores() {
+  proveedores = await pedir("/proveedores");
+  renderProveedores();
+  const selectProveedor = document.getElementById("mat-proveedor");
+  const seleccionActual = selectProveedor.value;
+  selectProveedor.innerHTML = '<option value="">Sin proveedor</option>' +
+    proveedores.map(p => `<option value="${p.id}">${p.nombre}</option>`).join("");
+  selectProveedor.value = seleccionActual;
+}
+
+function renderProveedores() {
+  const cuerpo = document.querySelector("#tabla-proveedores tbody");
+  cuerpo.innerHTML = proveedores.map(p => `
+    <tr>
+      <td>${p.nombre}</td>
+      <td>${p.rut || ""}</td>
+      <td>${p.telefono || ""}</td>
+      <td>${p.email || ""}</td>
+      <td>
+        <button onclick="editarProveedor('${p.id}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarProveedorClick('${p.id}'))">Eliminar</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='5'>Todavía no hay proveedores.</td></tr>";
+}
+
+function editarProveedor(id) {
+  const proveedor = proveedores.find(p => p.id === id);
+  if (!proveedor) return;
+  proveedorEditandoId = id;
+  document.getElementById("prov-nombre").value = proveedor.nombre || "";
+  document.getElementById("prov-rut").value = proveedor.rut || "";
+  document.getElementById("prov-telefono").value = proveedor.telefono || "";
+  document.getElementById("prov-email").value = proveedor.email || "";
+  document.getElementById("prov-direccion").value = proveedor.direccion || "";
+  document.getElementById("prov-notas").value = proveedor.notas || "";
+  document.getElementById("btn-proveedor").textContent = "Guardar cambios";
+}
+
+function limpiarFormularioProveedor() {
+  proveedorEditandoId = null;
+  ["prov-nombre", "prov-rut", "prov-telefono", "prov-email", "prov-direccion", "prov-notas"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+  document.getElementById("btn-proveedor").textContent = "Agregar proveedor";
+  document.getElementById("prov-error").textContent = "";
+}
+
+async function guardarProveedor() {
+  const nombre = document.getElementById("prov-nombre").value.trim();
+  document.getElementById("prov-error").textContent = "";
+  if (!nombre) {
+    document.getElementById("prov-error").textContent = "El nombre es obligatorio.";
+    return;
+  }
+  const cuerpo = {
+    nombre,
+    rut: document.getElementById("prov-rut").value || null,
+    telefono: document.getElementById("prov-telefono").value || null,
+    email: document.getElementById("prov-email").value || null,
+    direccion: document.getElementById("prov-direccion").value || null,
+    notas: document.getElementById("prov-notas").value || null,
+  };
+  try {
+    if (proveedorEditandoId) {
+      await pedir("/proveedores/" + proveedorEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+    } else {
+      await pedir("/proveedores", { method: "POST", body: JSON.stringify(cuerpo) });
+    }
+    limpiarFormularioProveedor();
+    await cargarProveedores();
+  } catch (error) {
+    document.getElementById("prov-error").textContent = error.message;
+  }
+}
+
+async function eliminarProveedorClick(id) {
+  if (!confirm("¿Eliminar este proveedor? Los materiales que lo referenciaban se conservan, solo quedan sin proveedor asociado.")) return;
+  try {
+    await pedir("/proveedores/" + id, { method: "DELETE" });
+    if (proveedorEditandoId === id) limpiarFormularioProveedor();
+    await cargarProveedores();
+    await cargarMateriales();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+// ===== Materiales =====
+
+async function cargarMateriales() {
+  materiales = await pedir("/materiales");
+  renderMateriales();
+}
+
+function nombreProveedor(id) {
+  const proveedor = proveedores.find(p => p.id === id);
+  return proveedor ? proveedor.nombre : "";
+}
+
+function renderMateriales() {
+  const cuerpo = document.querySelector("#tabla-materiales tbody");
+  cuerpo.innerHTML = materiales.map(m => `
+    <tr>
+      <td>${m.nombre}</td>
+      <td>${m.unidad_medida || ""}</td>
+      <td>${m.costo_unitario != null ? m.costo_unitario : ""}</td>
+      <td>${nombreProveedor(m.proveedor_id)}</td>
+      <td>
+        <button onclick="editarMaterial('${m.id}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarMaterialClick('${m.id}'))">Eliminar</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='5'>Todavía no hay materiales.</td></tr>";
+}
+
+function editarMaterial(id) {
+  const material = materiales.find(m => m.id === id);
+  if (!material) return;
+  materialEditandoId = id;
+  document.getElementById("mat-nombre").value = material.nombre || "";
+  document.getElementById("mat-unidad").value = material.unidad_medida || "";
+  document.getElementById("mat-costo").value = material.costo_unitario != null ? material.costo_unitario : "";
+  document.getElementById("mat-proveedor").value = material.proveedor_id || "";
+  document.getElementById("mat-descripcion").value = material.descripcion || "";
+  document.getElementById("mat-notas").value = material.notas || "";
+  document.getElementById("btn-material").textContent = "Guardar cambios";
+}
+
+function limpiarFormularioMaterial() {
+  materialEditandoId = null;
+  ["mat-nombre", "mat-unidad", "mat-costo", "mat-descripcion", "mat-notas"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+  document.getElementById("mat-proveedor").value = "";
+  document.getElementById("btn-material").textContent = "Agregar material";
+  document.getElementById("mat-error").textContent = "";
+}
+
+async function guardarMaterial() {
+  const nombre = document.getElementById("mat-nombre").value.trim();
+  document.getElementById("mat-error").textContent = "";
+  if (!nombre) {
+    document.getElementById("mat-error").textContent = "El nombre es obligatorio.";
+    return;
+  }
+  const costoTexto = document.getElementById("mat-costo").value;
+  const cuerpo = {
+    nombre,
+    unidad_medida: document.getElementById("mat-unidad").value || null,
+    costo_unitario: costoTexto === "" ? null : Number(costoTexto),
+    proveedor_id: document.getElementById("mat-proveedor").value || null,
+    descripcion: document.getElementById("mat-descripcion").value || null,
+    notas: document.getElementById("mat-notas").value || null,
+  };
+  try {
+    if (materialEditandoId) {
+      await pedir("/materiales/" + materialEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+    } else {
+      await pedir("/materiales", { method: "POST", body: JSON.stringify(cuerpo) });
+    }
+    limpiarFormularioMaterial();
+    await cargarMateriales();
+  } catch (error) {
+    document.getElementById("mat-error").textContent = error.message;
+  }
+}
+
+async function eliminarMaterialClick(id) {
+  if (!confirm("¿Eliminar este material?")) return;
+  try {
+    await pedir("/materiales/" + id, { method: "DELETE" });
+    if (materialEditandoId === id) limpiarFormularioMaterial();
+    await cargarMateriales();
   } catch (error) {
     alert(error.message);
   }

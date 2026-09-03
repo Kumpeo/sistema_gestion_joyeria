@@ -734,6 +734,220 @@ def eliminar_cliente(empresa_id: str, cliente_id: str) -> bool:
         return resultado.rowcount > 0
 
 
+# ============================================================
+# Maestro de proveedores — CRUD simple, filtrado por empresa_id.
+# Independiente de Clientes y del catálogo (Metales/Tipos de joya).
+# ============================================================
+
+
+def crear_proveedor(
+    empresa_id: str,
+    nombre: str,
+    rut: str | None,
+    telefono: str | None,
+    email: str | None,
+    direccion: str | None,
+    notas: str | None,
+) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into proveedores (empresa_id, nombre, rut, telefono, email, direccion, notas) "
+                "values (:empresa_id, :nombre, :rut, :telefono, :email, :direccion, :notas) "
+                "returning id, nombre, rut, telefono, email, direccion, notas"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": nombre,
+                "rut": rut,
+                "telefono": telefono,
+                "email": email,
+                "direccion": direccion,
+                "notas": notas,
+            },
+        ).mappings().one()
+    return {**dict(fila), "id": str(fila["id"])}
+
+
+def listar_proveedores(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select id, nombre, rut, telefono, email, direccion, notas from proveedores "
+                "where empresa_id = :empresa_id order by nombre"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [{**dict(fila), "id": str(fila["id"])} for fila in filas]
+
+
+def actualizar_proveedor(
+    empresa_id: str,
+    proveedor_id: str,
+    nombre: str,
+    rut: str | None,
+    telefono: str | None,
+    email: str | None,
+    direccion: str | None,
+    notas: str | None,
+) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update proveedores set nombre = :nombre, rut = :rut, telefono = :telefono, "
+                "email = :email, direccion = :direccion, notas = :notas "
+                "where empresa_id = :empresa_id and id = :proveedor_id "
+                "returning id, nombre, rut, telefono, email, direccion, notas"
+            ),
+            {
+                "nombre": nombre,
+                "rut": rut,
+                "telefono": telefono,
+                "email": email,
+                "direccion": direccion,
+                "notas": notas,
+                "empresa_id": empresa_id,
+                "proveedor_id": proveedor_id,
+            },
+        ).mappings().first()
+        if not fila:
+            return None
+        return {**dict(fila), "id": str(fila["id"])}
+
+
+def eliminar_proveedor(empresa_id: str, proveedor_id: str) -> bool:
+    """
+    Borra el proveedor. `materiales.proveedor_id` tiene `on delete set null`
+    en el esquema, así que los materiales que lo referenciaban se conservan,
+    solo quedan sin proveedor asociado.
+    """
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text("delete from proveedores where empresa_id = :empresa_id and id = :proveedor_id"),
+            {"empresa_id": empresa_id, "proveedor_id": proveedor_id},
+        )
+        return resultado.rowcount > 0
+
+
+# ============================================================
+# Maestro de materiales — CRUD simple, filtrado por empresa_id.
+# Independiente del catálogo (Metales/Tipos de joya); solo indica,
+# opcionalmente, qué proveedor lo provee.
+# ============================================================
+
+
+def crear_material(
+    empresa_id: str,
+    nombre: str,
+    descripcion: str | None,
+    unidad_medida: str | None,
+    costo_unitario: float | None,
+    proveedor_id: str | None,
+    notas: str | None,
+) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into materiales "
+                "(empresa_id, nombre, descripcion, unidad_medida, costo_unitario, proveedor_id, notas) "
+                "values (:empresa_id, :nombre, :descripcion, :unidad_medida, :costo_unitario, :proveedor_id, :notas) "
+                "returning id, nombre, descripcion, unidad_medida, costo_unitario, proveedor_id, notas"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": nombre,
+                "descripcion": descripcion,
+                "unidad_medida": unidad_medida,
+                "costo_unitario": costo_unitario,
+                "proveedor_id": proveedor_id,
+                "notas": notas,
+            },
+        ).mappings().one()
+    return {
+        **dict(fila),
+        "id": str(fila["id"]),
+        "proveedor_id": str(fila["proveedor_id"]) if fila["proveedor_id"] else None,
+        "costo_unitario": float(fila["costo_unitario"]) if fila["costo_unitario"] is not None else None,
+    }
+
+
+def listar_materiales(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select id, nombre, descripcion, unidad_medida, costo_unitario, proveedor_id, notas "
+                "from materiales where empresa_id = :empresa_id order by nombre"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [
+            {
+                **dict(fila),
+                "id": str(fila["id"]),
+                "proveedor_id": str(fila["proveedor_id"]) if fila["proveedor_id"] else None,
+                "costo_unitario": float(fila["costo_unitario"]) if fila["costo_unitario"] is not None else None,
+            }
+            for fila in filas
+        ]
+
+
+def actualizar_material(
+    empresa_id: str,
+    material_id: str,
+    nombre: str,
+    descripcion: str | None,
+    unidad_medida: str | None,
+    costo_unitario: float | None,
+    proveedor_id: str | None,
+    notas: str | None,
+) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update materiales set nombre = :nombre, descripcion = :descripcion, "
+                "unidad_medida = :unidad_medida, costo_unitario = :costo_unitario, "
+                "proveedor_id = :proveedor_id, notas = :notas "
+                "where empresa_id = :empresa_id and id = :material_id "
+                "returning id, nombre, descripcion, unidad_medida, costo_unitario, proveedor_id, notas"
+            ),
+            {
+                "nombre": nombre,
+                "descripcion": descripcion,
+                "unidad_medida": unidad_medida,
+                "costo_unitario": costo_unitario,
+                "proveedor_id": proveedor_id,
+                "notas": notas,
+                "empresa_id": empresa_id,
+                "material_id": material_id,
+            },
+        ).mappings().first()
+        if not fila:
+            return None
+        return {
+            **dict(fila),
+            "id": str(fila["id"]),
+            "proveedor_id": str(fila["proveedor_id"]) if fila["proveedor_id"] else None,
+            "costo_unitario": float(fila["costo_unitario"]) if fila["costo_unitario"] is not None else None,
+        }
+
+
+def eliminar_material(empresa_id: str, material_id: str) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text("delete from materiales where empresa_id = :empresa_id and id = :material_id"),
+            {"empresa_id": empresa_id, "material_id": material_id},
+        )
+        return resultado.rowcount > 0
+
+
 def crear_cotizacion(
     empresa_id: str,
     margen_aplicado: float,
