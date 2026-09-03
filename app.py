@@ -12,6 +12,7 @@ Luego abrir http://localhost:8000
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
+from admin_central.rutas import router as router_admin_central
 from auth.rutas import router as router_auth
 from base_datos.conexion import contar_empresas
 from catalogo.rutas import router as router_catalogo
@@ -19,6 +20,7 @@ from clientes.rutas import router as router_clientes
 
 app = FastAPI(title="Sistema Cotizador de Joyas")
 app.include_router(router_auth)
+app.include_router(router_admin_central)
 app.include_router(router_catalogo)
 app.include_router(router_clientes)
 app.mount("/app", StaticFiles(directory="static", html=True), name="static")

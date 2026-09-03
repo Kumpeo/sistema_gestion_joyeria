@@ -1,0 +1,168 @@
+"""
+Admin central: una cuenta separada, por encima de las empresas — no es un
+usuario de ninguna empresa, vive en su propia tabla
+(`administradores_centrales`). Sirve para dar de alta la cuenta de cada
+artesano (una empresa + su usuario admin) y para activar/desactivar
+cuentas o resetear contraseñas, sin que los artesanos puedan
+autorregistrarse ni verse entre sí.
+
+El token de sesión de un admin central lleva la marca "tipo":
+"admin_central" en vez de "empresa_id" — así `obtener_admin_central_desde_token`
+puede distinguir un token de admin central de un token de usuario normal
+y ninguno de los dos sirve para el otro tipo de endpoint.
+"""
+
+import secrets
+import string
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError
+
+from auth.seguridad import crear_token, decodificar_token, hashear_password, verificar_password
+from base_datos.conexion import (
+    actualizar_estado_empresa,
+    actualizar_password_usuario,
+    contar_administradores_centrales,
+    crear_administrador_central,
+    crear_empresa_y_admin,
+    listar_artesanos,
+    obtener_administrador_central_por_email,
+)
+
+from .esquemas import (
+    AdminCentralBootstrap,
+    AdminCentralLogin,
+    ArtesanoCreadoOut,
+    ArtesanoIn,
+    ArtesanoOut,
+    CambiarEstadoIn,
+    PasswordRestablecidaOut,
+)
+
+router = APIRouter(prefix="/admin-central", tags=["admin central"])
+
+_esquema_bearer = HTTPBearer()
+
+# Sin 0/O ni 1/l/I — para que una contraseña generada no se preste a confusión
+# cuando se dicta o se copia a mano.
+_ALFABETO_PASSWORD = "".join(c for c in string.ascii_letters + string.digits if c not in "0O1lI")
+
+
+def _generar_password_temporal() -> str:
+    return "".join(secrets.choice(_ALFABETO_PASSWORD) for _ in range(10))
+
+
+def _token_admin_central(admin: dict) -> dict:
+    token = crear_token({"sub": str(admin["id"]), "tipo": "admin_central", "nombre": admin["nombre"]})
+    return {"access_token": token, "token_type": "bearer"}
+
+
+@router.post("/bootstrap", status_code=status.HTTP_201_CREATED)
+def crear_primer_admin_central(datos: AdminCentralBootstrap):
+    """
+    Crea la cuenta de admin central — solo funciona la primera vez (si ya existe
+    alguna, devuelve 409). No hay otra forma de crear un admin central desde la
+    API a propósito: es una cuenta única, no un catálogo de cuentas.
+    """
+    if contar_administradores_centrales() > 0:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Ya existe una cuenta de admin central. Si la perdiste, hay que "
+            "restablecerla directamente en la base de datos (Supabase).",
+        )
+    admin = crear_administrador_central(
+        nombre=datos.nombre, email=datos.email, password_hash=hashear_password(datos.password)
+    )
+    return _token_admin_central(admin)
+
+
+@router.post("/login")
+def iniciar_sesion_admin_central(datos: AdminCentralLogin):
+    admin = obtener_administrador_central_por_email(datos.email)
+    if not admin or not verificar_password(datos.password, admin["password_hash"]):
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Email o contraseña incorrectos.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return _token_admin_central(admin)
+
+
+def obtener_admin_central_desde_token(
+    credenciales: HTTPAuthorizationCredentials = Depends(_esquema_bearer),
+) -> str:
+    """Devuelve el id del admin central si el token es válido y es de ese tipo."""
+    credenciales_invalidas = HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        "No se pudo validar la sesión de admin central.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = decodificar_token(credenciales.credentials)
+    except JWTError:
+        raise credenciales_invalidas
+    if payload.get("tipo") != "admin_central" or not payload.get("sub"):
+        raise credenciales_invalidas
+    return payload["sub"]
+
+
+@router.get("/artesanos", response_model=list[ArtesanoOut])
+def obtener_artesanos(_admin_id: str = Depends(obtener_admin_central_desde_token)):
+    filas = listar_artesanos()
+    return [{**f, "creado_en": f["creado_en"].isoformat()} for f in filas]
+
+
+@router.post("/artesanos", response_model=ArtesanoCreadoOut, status_code=status.HTTP_201_CREATED)
+def crear_artesano(datos: ArtesanoIn, _admin_id: str = Depends(obtener_admin_central_desde_token)):
+    """Da de alta un artesano nuevo: crea su empresa y su usuario admin. Si no se
+    manda password_admin, se genera una temporal — esta es la única vez que
+    viaja en texto plano, hay que copiarla ahora y pasársela al artesano."""
+    password_admin = datos.password_admin or _generar_password_temporal()
+    try:
+        creado = crear_empresa_y_admin(
+            nombre_empresa=datos.nombre_empresa,
+            rut_empresa=datos.rut_empresa,
+            nombre_admin=datos.nombre_admin,
+            email_admin=datos.email_admin,
+            password_hash=hashear_password(password_admin),
+        )
+    except ValueError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error))
+
+    return ArtesanoCreadoOut(
+        empresa_id=str(creado["empresa_id"]),
+        nombre_empresa=datos.nombre_empresa,
+        email_admin=datos.email_admin,
+        password_admin=password_admin,
+    )
+
+
+@router.patch("/artesanos/{empresa_id}/estado", status_code=status.HTTP_204_NO_CONTENT)
+def cambiar_estado_artesano(
+    empresa_id: str,
+    datos: CambiarEstadoIn,
+    _admin_id: str = Depends(obtener_admin_central_desde_token),
+):
+    """Activa o desactiva la cuenta del artesano. Desactivada, no puede iniciar
+    sesión, pero sus datos (catálogo, clientes, cotizaciones) quedan intactos."""
+    encontrado = actualizar_estado_empresa(empresa_id, datos.activo)
+    if not encontrado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese artesano no existe.")
+
+
+@router.post("/artesanos/{empresa_id}/restablecer-password", response_model=PasswordRestablecidaOut)
+def restablecer_password_artesano(
+    empresa_id: str,
+    _admin_id: str = Depends(obtener_admin_central_desde_token),
+):
+    """Genera una contraseña nueva para el usuario admin de ese artesano y la
+    devuelve en texto plano — única vez que se ve, hay que copiarla ahora."""
+    artesanos = {a["id"]: a for a in listar_artesanos()}
+    artesano = artesanos.get(empresa_id)
+    if not artesano or not artesano.get("usuario_admin_id"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese artesano no existe.")
+
+    password_nueva = _generar_password_temporal()
+    actualizar_password_usuario(artesano["usuario_admin_id"], hashear_password(password_nueva))
+    return PasswordRestablecidaOut(email_admin=artesano["email_admin"], password_nueva=password_nueva)

@@ -62,6 +62,11 @@ def iniciar_sesion(datos: LoginDatos):
             detail="Email o contraseña incorrectos.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if not usuario["empresa_activa"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Esta cuenta fue desactivada. Contacta al administrador.",
+        )
     return _token_para_usuario(usuario)
 
 

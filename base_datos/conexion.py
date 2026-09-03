@@ -87,17 +87,109 @@ def crear_empresa_y_admin(
 
 
 def obtener_usuario_por_email(email: str) -> dict | None:
-    """Busca un usuario por email (para login). Devuelve None si no existe."""
+    """Busca un usuario por email (para login), con el estado activo de su empresa.
+    Devuelve None si no existe."""
     engine = obtener_engine()
     with engine.connect() as conexion:
         fila = conexion.execute(
             text(
-                "select id, empresa_id, nombre, email, password_hash, rol "
-                "from usuarios where email = :email"
+                "select u.id, u.empresa_id, u.nombre, u.email, u.password_hash, u.rol, "
+                "e.activo as empresa_activa "
+                "from usuarios u join empresas e on e.id = u.empresa_id "
+                "where u.email = :email"
             ),
             {"email": email},
         ).mappings().first()
         return dict(fila) if fila else None
+
+
+# ============================================================
+# Admin central: cuenta separada de las empresas, crea y administra
+# las cuentas de cada artesano (empresa).
+# ============================================================
+
+
+def contar_administradores_centrales() -> int:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        return conexion.execute(text("select count(*) from administradores_centrales")).scalar_one()
+
+
+def crear_administrador_central(nombre: str, email: str, password_hash: str) -> dict:
+    """Solo debe usarse para el arranque inicial (la ruta que la llama chequea que
+    no exista ninguno todavía)."""
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into administradores_centrales (nombre, email, password_hash) "
+                "values (:nombre, :email, :password_hash) "
+                "returning id, nombre, email"
+            ),
+            {"nombre": nombre, "email": email, "password_hash": password_hash},
+        ).mappings().one()
+    return {**dict(fila), "id": str(fila["id"])}
+
+
+def obtener_administrador_central_por_email(email: str) -> dict | None:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select id, nombre, email, password_hash from administradores_centrales "
+                "where email = :email"
+            ),
+            {"email": email},
+        ).mappings().first()
+        return dict(fila) if fila else None
+
+
+def listar_artesanos() -> list[dict]:
+    """Todas las empresas (artesanos), con los datos de su usuario admin."""
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select e.id, e.nombre, e.rut, e.activo, e.creado_en, "
+                "u.id as usuario_admin_id, u.nombre as nombre_admin, u.email as email_admin "
+                "from empresas e "
+                "left join usuarios u on u.empresa_id = e.id and u.rol = 'admin' "
+                "order by e.creado_en desc"
+            )
+        ).mappings().all()
+        return [
+            {
+                "id": str(fila["id"]),
+                "nombre": fila["nombre"],
+                "rut": fila["rut"],
+                "activo": fila["activo"],
+                "creado_en": fila["creado_en"],
+                "usuario_admin_id": str(fila["usuario_admin_id"]) if fila["usuario_admin_id"] else None,
+                "nombre_admin": fila["nombre_admin"],
+                "email_admin": fila["email_admin"],
+            }
+            for fila in filas
+        ]
+
+
+def actualizar_estado_empresa(empresa_id: str, activo: bool) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text("update empresas set activo = :activo where id = :empresa_id"),
+            {"empresa_id": empresa_id, "activo": activo},
+        )
+        return resultado.rowcount > 0
+
+
+def actualizar_password_usuario(usuario_id: str, password_hash: str) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text("update usuarios set password_hash = :password_hash where id = :usuario_id"),
+            {"usuario_id": usuario_id, "password_hash": password_hash},
+        )
+        return resultado.rowcount > 0
 
 
 # ============================================================
