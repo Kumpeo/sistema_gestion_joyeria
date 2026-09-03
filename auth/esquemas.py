@@ -11,6 +11,14 @@ class LoginDatos(BaseModel):
     password: str
 
 
+class OlvidoPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class MensajeOut(BaseModel):
+    mensaje: str
+
+
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"

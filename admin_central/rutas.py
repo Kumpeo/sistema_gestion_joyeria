@@ -12,15 +12,19 @@ puede distinguir un token de admin central de un token de usuario normal
 y ninguno de los dos sirve para el otro tipo de endpoint.
 """
 
-import secrets
-import string
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
-from auth.seguridad import crear_token, decodificar_token, hashear_password, verificar_password
+from auth.seguridad import (
+    crear_token,
+    decodificar_token,
+    generar_password_temporal,
+    hashear_password,
+    verificar_password,
+)
 from base_datos.conexion import (
+    actualizar_datos_empresa,
     actualizar_estado_empresa,
     actualizar_password_usuario,
     contar_administradores_centrales,
@@ -40,6 +44,7 @@ from .esquemas import (
     AdminCentralBootstrap,
     AdminCentralLogin,
     ArtesanoCreadoOut,
+    ArtesanoEditarIn,
     ArtesanoIn,
     ArtesanoOut,
     CambiarEstadoIn,
@@ -49,14 +54,6 @@ from .esquemas import (
 router = APIRouter(prefix="/admin-central", tags=["admin central"])
 
 _esquema_bearer = HTTPBearer()
-
-# Sin 0/O ni 1/l/I — para que una contraseña generada no se preste a confusión
-# cuando se dicta o se copia a mano.
-_ALFABETO_PASSWORD = "".join(c for c in string.ascii_letters + string.digits if c not in "0O1lI")
-
-
-def _generar_password_temporal() -> str:
-    return "".join(secrets.choice(_ALFABETO_PASSWORD) for _ in range(10))
 
 
 def _token_admin_central(admin: dict) -> dict:
@@ -124,7 +121,7 @@ def crear_artesano(datos: ArtesanoIn, _admin_id: str = Depends(obtener_admin_cen
     """Da de alta un artesano nuevo: crea su empresa y su usuario admin. Si no se
     manda password_admin, se genera una temporal — esta es la única vez que
     viaja en texto plano, hay que copiarla ahora y pasársela al artesano."""
-    password_admin = datos.password_admin or _generar_password_temporal()
+    password_admin = datos.password_admin or generar_password_temporal()
     try:
         creado = crear_empresa_y_admin(
             nombre_empresa=datos.nombre_empresa,
@@ -142,6 +139,23 @@ def crear_artesano(datos: ArtesanoIn, _admin_id: str = Depends(obtener_admin_cen
         email_admin=datos.email_admin,
         password_admin=password_admin,
     )
+
+
+@router.put("/artesanos/{empresa_id}", response_model=ArtesanoOut)
+def editar_datos_empresa(
+    empresa_id: str,
+    datos: ArtesanoEditarIn,
+    _admin_id: str = Depends(obtener_admin_central_desde_token),
+):
+    """Edita el nombre y el RUT de la empresa. No toca al usuario admin del
+    artesano (nombre, email, contraseña) — eso vive en `usuarios`, no en
+    `empresas`, y se cambia con otros endpoints."""
+    encontrado = actualizar_datos_empresa(empresa_id, datos.nombre_empresa, datos.rut_empresa)
+    if not encontrado:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese artesano no existe.")
+    artesanos = {a["id"]: a for a in listar_artesanos()}
+    actualizado = artesanos[empresa_id]
+    return {**actualizado, "creado_en": actualizado["creado_en"].isoformat()}
 
 
 @router.patch("/artesanos/{empresa_id}/estado", status_code=status.HTTP_204_NO_CONTENT)
@@ -192,6 +206,6 @@ def restablecer_password_artesano(
     if not artesano or not artesano.get("usuario_admin_id"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese artesano no existe.")
 
-    password_nueva = _generar_password_temporal()
+    password_nueva = generar_password_temporal()
     actualizar_password_usuario(artesano["usuario_admin_id"], hashear_password(password_nueva))
     return PasswordRestablecidaOut(email_admin=artesano["email_admin"], password_nueva=password_nueva)

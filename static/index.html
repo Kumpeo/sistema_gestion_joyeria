@@ -52,6 +52,19 @@
     <label>Contraseña <input type="password" id="login-password"></label>
     <button onclick="conCarga(this, iniciarSesion)">Entrar</button>
     <p class="error" id="login-error"></p>
+    <button class="link-secundario" onclick="mostrarRecuperar(true)">¿Olvidaste tu contraseña?</button>
+  </fieldset>
+
+  <fieldset id="panel-recuperar" style="display:none;">
+    <legend>Recuperar contraseña</legend>
+    <p style="font-size:0.85rem; color:#666; margin-top:0;">
+      Te mandamos una contraseña nueva por correo. Solo funciona para cuentas de empresa
+      (artesano) — el admin central no se recupera por acá.
+    </p>
+    <label>Email <input type="email" id="recuperar-email"></label>
+    <button onclick="conCarga(this, recuperarPassword)">Enviar contraseña nueva</button>
+    <button class="link-secundario" onclick="mostrarRecuperar(false)">Cancelar</button>
+    <p id="recuperar-mensaje" style="font-size:0.9rem;"></p>
   </fieldset>
 </section>
 
@@ -189,20 +202,27 @@
     <button onclick="cerrarSesion()">Cerrar sesión</button>
   </div>
 
-  <h2>Nuevo artesano</h2>
+  <h2 id="art-form-titulo">Nuevo artesano</h2>
   <fieldset>
     <div class="fila">
       <div><label>Nombre del negocio <input id="art-nombre-empresa"></label></div>
       <div><label>RUT (opcional) <input id="art-rut-empresa"></label></div>
     </div>
-    <div class="fila">
-      <div><label>Nombre del artesano <input id="art-nombre-admin"></label></div>
-      <div><label>Email <input type="email" id="art-email-admin"></label></div>
+    <div id="art-campos-cuenta">
+      <div class="fila">
+        <div><label>Nombre del artesano <input id="art-nombre-admin"></label></div>
+        <div><label>Email <input type="email" id="art-email-admin"></label></div>
+      </div>
+      <label>Contraseña inicial (dejar vacío para generar una automáticamente)
+        <input type="password" id="art-password-admin">
+      </label>
     </div>
-    <label>Contraseña inicial (dejar vacío para generar una automáticamente)
-      <input type="password" id="art-password-admin">
-    </label>
-    <button onclick="conCarga(this, crearArtesano)">Crear cuenta de artesano</button>
+    <p id="art-editando-nota" class="link-secundario" style="display:none;">
+      Editando solo el nombre y el RUT del negocio — el nombre, email y contraseña del
+      artesano se cambian con los botones de la tabla de abajo.
+    </p>
+    <button id="art-btn-guardar" onclick="conCarga(this, guardarArtesano)">Crear cuenta de artesano</button>
+    <button id="art-btn-cancelar" class="link-secundario" onclick="cancelarEdicionArtesano()" style="display:none;">Cancelar edición</button>
     <p class="error" id="art-error"></p>
   </fieldset>
 
@@ -324,6 +344,25 @@ async function iniciarSesion() {
   }
 }
 
+function mostrarRecuperar(mostrar) {
+  document.getElementById("panel-recuperar").style.display = mostrar ? "block" : "none";
+  document.getElementById("recuperar-mensaje").textContent = "";
+  if (mostrar) document.getElementById("recuperar-email").focus();
+}
+
+async function recuperarPassword() {
+  const email = document.getElementById("recuperar-email").value.trim();
+  const p = document.getElementById("recuperar-mensaje");
+  p.textContent = "";
+  if (!email) { p.textContent = "Escribe tu email primero."; return; }
+  try {
+    const datos = await pedir("/auth/olvide-password", { method: "POST", body: JSON.stringify({ email }) });
+    p.textContent = datos.mensaje;
+  } catch (error) {
+    p.textContent = error.message;
+  }
+}
+
 function cerrarSesion() {
   token = null;
   modoSesion = null;
@@ -351,16 +390,21 @@ async function entrarAlPanelAdmin() {
   await cargarArtesanos();
 }
 
+let artesanoEditandoId = null;
+let artesanos_ = []; // cache de la última carga, para poder buscar por id al editar
+
 async function cargarArtesanos() {
   const artesanos = await pedir("/admin-central/artesanos");
+  artesanos_ = artesanos;
   const cuerpo = document.querySelector("#tabla-artesanos tbody");
   cuerpo.innerHTML = artesanos.map(a => `
     <tr>
-      <td>${a.nombre}</td>
+      <td>${a.nombre}${a.rut ? " (" + a.rut + ")" : ""}</td>
       <td>${a.nombre_admin || "—"}</td>
       <td>${a.email_admin || "—"}</td>
       <td class="${a.activo ? 'estado-activo' : 'estado-inactivo'}">${a.activo ? "Activo" : "Desactivado"}</td>
       <td>
+        <button onclick="editarArtesano('${a.id}')">Editar negocio</button>
         <button onclick="conCarga(this, () => cambiarEstado('${a.id}', ${!a.activo}))">${a.activo ? "Desactivar" : "Activar"}</button>
         <button onclick="conCarga(this, () => restablecerPassword('${a.id}'))">Restablecer contraseña</button>
       </td>
@@ -370,6 +414,33 @@ async function cargarArtesanos() {
   const select = document.getElementById("admin-select-empresa");
   select.innerHTML = artesanos.map(a => `<option value="${a.id}">${a.nombre}</option>`).join("")
     || "<option value=''>No hay empresas todavía</option>";
+}
+
+function editarArtesano(id) {
+  const a = artesanos_.find(x => x.id === id);
+  if (!a) return;
+  artesanoEditandoId = id;
+  document.getElementById("art-nombre-empresa").value = a.nombre;
+  document.getElementById("art-rut-empresa").value = a.rut || "";
+  document.getElementById("art-campos-cuenta").style.display = "none";
+  document.getElementById("art-editando-nota").style.display = "block";
+  document.getElementById("art-form-titulo").textContent = "Editar negocio: " + a.nombre;
+  document.getElementById("art-btn-guardar").textContent = "Guardar cambios";
+  document.getElementById("art-btn-cancelar").style.display = "inline";
+  document.getElementById("art-error").textContent = "";
+  document.getElementById("art-nombre-empresa").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function cancelarEdicionArtesano() {
+  artesanoEditandoId = null;
+  document.getElementById("art-nombre-empresa").value = "";
+  document.getElementById("art-rut-empresa").value = "";
+  document.getElementById("art-campos-cuenta").style.display = "block";
+  document.getElementById("art-editando-nota").style.display = "none";
+  document.getElementById("art-form-titulo").textContent = "Nuevo artesano";
+  document.getElementById("art-btn-guardar").textContent = "Crear cuenta de artesano";
+  document.getElementById("art-btn-cancelar").style.display = "none";
+  document.getElementById("art-error").textContent = "";
 }
 
 function mostrarCredencialNueva(emailAdmin, password, esNueva) {
@@ -385,9 +456,25 @@ function mostrarCredencialNueva(emailAdmin, password, esNueva) {
   `;
 }
 
-async function crearArtesano() {
+async function guardarArtesano() {
   document.getElementById("art-error").textContent = "";
   document.getElementById("credencial-nueva").style.display = "none";
+
+  if (artesanoEditandoId) {
+    const cuerpo = {
+      nombre_empresa: document.getElementById("art-nombre-empresa").value.trim(),
+      rut_empresa: document.getElementById("art-rut-empresa").value || null,
+    };
+    try {
+      await pedir("/admin-central/artesanos/" + artesanoEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+      cancelarEdicionArtesano();
+      await cargarArtesanos();
+    } catch (error) {
+      document.getElementById("art-error").textContent = error.message;
+    }
+    return;
+  }
+
   const cuerpo = {
     nombre_empresa: document.getElementById("art-nombre-empresa").value.trim(),
     rut_empresa: document.getElementById("art-rut-empresa").value || null,

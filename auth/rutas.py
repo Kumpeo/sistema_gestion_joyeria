@@ -14,10 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
-from base_datos.conexion import obtener_usuario_por_email
+from base_datos.conexion import actualizar_password_usuario, obtener_usuario_por_email
+from correo.envio import enviar_correo
 
-from .esquemas import LoginDatos, Token, UsuarioActual
-from .seguridad import crear_token, decodificar_token, verificar_password
+from .esquemas import LoginDatos, MensajeOut, OlvidoPasswordIn, Token, UsuarioActual
+from .seguridad import crear_token, decodificar_token, generar_password_temporal, hashear_password, verificar_password
 
 router = APIRouter(prefix="/auth", tags=["autenticación"])
 
@@ -52,6 +53,44 @@ def iniciar_sesion(datos: LoginDatos):
             detail="Esta cuenta fue desactivada. Contacta al administrador.",
         )
     return _token_para_usuario(usuario)
+
+
+@router.post("/olvide-password", response_model=MensajeOut)
+def olvide_password(datos: OlvidoPasswordIn):
+    """
+    Genera una contraseña nueva y la manda por correo. Responde siempre el
+    mismo mensaje exista o no esa cuenta — así nadie puede usar este
+    endpoint para averiguar qué emails están registrados. Si el envío del
+    correo falla (por ejemplo, Resend no está configurado todavía), no se
+    toca la contraseña actual: mejor eso que dejar a alguien con una
+    contraseña nueva que nunca le llegó.
+    """
+    mensaje_generico = MensajeOut(
+        mensaje="Si el email corresponde a una cuenta activa, te enviamos una contraseña nueva."
+    )
+    usuario = obtener_usuario_por_email(datos.email)
+    if not usuario or not usuario["empresa_activa"]:
+        return mensaje_generico
+
+    password_nueva = generar_password_temporal()
+    try:
+        enviar_correo(
+            destinatario=datos.email,
+            asunto="Tu nueva contraseña — Sistema Cotizador de Joyas",
+            cuerpo_html=(
+                f"<p>Hola {usuario['nombre']},</p>"
+                "<p>Pediste recuperar tu contraseña. Esta es tu nueva contraseña temporal:</p>"
+                f"<p style=\"font-size:1.3rem; font-weight:bold;\">{password_nueva}</p>"
+                "<p>Inicia sesión con ella en el sistema. Si no pediste este cambio, "
+                "puedes ignorar este correo — tu contraseña anterior ya no funciona, "
+                "así que conviene que avises al administrador.</p>"
+            ),
+        )
+    except RuntimeError:
+        return mensaje_generico
+
+    actualizar_password_usuario(usuario["id"], hashear_password(password_nueva))
+    return mensaje_generico
 
 
 def obtener_usuario_desde_token(

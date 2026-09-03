@@ -46,6 +46,14 @@ class ArtesanoOut(BaseModel):
     nombre_admin: str | None = None
 
 
+class ArtesanoEditarIn(BaseModel):
+    """Datos editables de la empresa de un artesano — no toca el usuario admin
+    (nombre, email, contraseña); para eso están los otros endpoints."""
+
+    nombre_empresa: str = Field(min_length=2)
+    rut_empresa: str | None = None
+
+
 class CambiarEstadoIn(BaseModel):
     activo: bool
 

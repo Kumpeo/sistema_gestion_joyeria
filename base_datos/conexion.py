@@ -182,6 +182,16 @@ def actualizar_estado_empresa(empresa_id: str, activo: bool) -> bool:
         return resultado.rowcount > 0
 
 
+def actualizar_datos_empresa(empresa_id: str, nombre: str, rut: str | None) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text("update empresas set nombre = :nombre, rut = :rut where id = :empresa_id"),
+            {"empresa_id": empresa_id, "nombre": nombre, "rut": rut},
+        )
+        return resultado.rowcount > 0
+
+
 def actualizar_password_usuario(usuario_id: str, password_hash: str) -> bool:
     engine = obtener_engine()
     with engine.begin() as conexion:

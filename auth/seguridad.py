@@ -8,6 +8,8 @@ crear o validar un token, no al arrancar la aplicación.
 """
 
 import os
+import secrets
+import string
 from datetime import datetime, timedelta, timezone
 
 from jose import JWTError, jwt
@@ -17,6 +19,15 @@ ALGORITMO = "HS256"
 MINUTOS_EXPIRACION_TOKEN = 60 * 24 * 7  # el token de sesión dura 7 días
 
 _contexto_password = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# Sin 0/O ni 1/l/I — para que una contraseña generada no se preste a confusión
+# cuando se dicta o se copia a mano. La usan tanto el admin central (alta y
+# reseteo de artesanos) como la recuperación por correo de auth/rutas.py.
+_ALFABETO_PASSWORD = "".join(c for c in string.ascii_letters + string.digits if c not in "0O1lI")
+
+
+def generar_password_temporal() -> str:
+    return "".join(secrets.choice(_ALFABETO_PASSWORD) for _ in range(10))
 
 
 def hashear_password(password: str) -> str:
