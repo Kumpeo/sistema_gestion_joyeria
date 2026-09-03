@@ -1,16 +1,9 @@
-"""Modelos de datos (Pydantic) para registro, login y sesión de usuario."""
+"""Modelos de datos (Pydantic) para login y sesión de usuario.
 
-from pydantic import BaseModel, EmailStr, Field
+No hay modelo de autorregistro acá: las cuentas de empresa las crea el
+admin central (ver admin_central/esquemas.py, ArtesanoIn)."""
 
-
-class EmpresaRegistro(BaseModel):
-    """Datos para crear una empresa nueva junto con su primer usuario (admin)."""
-
-    nombre_empresa: str = Field(min_length=2)
-    rut_empresa: str | None = None
-    nombre_admin: str = Field(min_length=2)
-    email_admin: EmailStr
-    password_admin: str = Field(min_length=8)
+from pydantic import BaseModel, EmailStr
 
 
 class LoginDatos(BaseModel):

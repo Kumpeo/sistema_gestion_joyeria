@@ -1,22 +1,23 @@
 """
-Fase 3: registro de empresa nueva + login.
+Login de usuarios de una empresa.
 
-Cada empresa se registra una sola vez (crea su fila en `empresas` y su
-primer usuario, con rol `admin`). Desde ahí, cualquier usuario de esa
-empresa inicia sesión con /auth/login. La sesión es un JWT — no queda
-nada guardado en el servidor; el token en sí mismo contiene el id de
-usuario, el id de empresa, y el rol, así que cada endpoint futuro puede
-usarlo para filtrar todo por `empresa_id` sin volver a consultar la BD.
+No hay autorregistro público: las cuentas de empresa (artesano) las crea
+el admin central (ver `admin_central/rutas.py`, POST /admin-central/artesanos).
+Desde acá cualquier usuario de esa empresa inicia sesión con /auth/login.
+La sesión es un JWT — no queda nada guardado en el servidor; el token en sí
+mismo contiene el id de usuario, el id de empresa, y el rol, así que cada
+endpoint futuro puede usarlo para filtrar todo por `empresa_id` sin volver
+a consultar la BD.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
-from base_datos.conexion import crear_empresa_y_admin, obtener_usuario_por_email
+from base_datos.conexion import obtener_usuario_por_email
 
-from .esquemas import EmpresaRegistro, LoginDatos, Token, UsuarioActual
-from .seguridad import crear_token, decodificar_token, hashear_password, verificar_password
+from .esquemas import LoginDatos, Token, UsuarioActual
+from .seguridad import crear_token, decodificar_token, verificar_password
 
 router = APIRouter(prefix="/auth", tags=["autenticación"])
 
@@ -34,23 +35,6 @@ def _token_para_usuario(usuario: dict) -> Token:
         }
     )
     return Token(access_token=token)
-
-
-@router.post("/registro-empresa", response_model=Token, status_code=status.HTTP_201_CREATED)
-def registrar_empresa(datos: EmpresaRegistro):
-    """Crea una empresa nueva con su primer usuario (admin) y devuelve una sesión ya iniciada."""
-    try:
-        usuario = crear_empresa_y_admin(
-            nombre_empresa=datos.nombre_empresa,
-            rut_empresa=datos.rut_empresa,
-            nombre_admin=datos.nombre_admin,
-            email_admin=datos.email_admin,
-            password_hash=hashear_password(datos.password_admin),
-        )
-    except ValueError as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
-
-    return _token_para_usuario(usuario)
 
 
 @router.post("/login", response_model=Token)

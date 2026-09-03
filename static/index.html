@@ -37,17 +37,6 @@
     <button onclick="iniciarSesion()">Entrar</button>
     <p class="error" id="login-error"></p>
   </fieldset>
-
-  <fieldset>
-    <legend>Registrar empresa nueva</legend>
-    <label>Nombre de la empresa <input id="reg-empresa"></label>
-    <label>RUT de la empresa (opcional) <input id="reg-rut"></label>
-    <label>Tu nombre <input id="reg-nombre"></label>
-    <label>Email <input type="email" id="reg-email"></label>
-    <label>Contraseña (mínimo 8 caracteres) <input type="password" id="reg-password"></label>
-    <button onclick="registrarEmpresa()">Crear empresa</button>
-    <p class="error" id="reg-error"></p>
-  </fieldset>
 </section>
 
 <section id="panel-app">
@@ -231,25 +220,6 @@ async function iniciarSesion() {
     await entrarAlPanel();
   } catch (error) {
     document.getElementById("login-error").textContent = error.message;
-  }
-}
-
-async function registrarEmpresa() {
-  const cuerpo = {
-    nombre_empresa: document.getElementById("reg-empresa").value,
-    rut_empresa: document.getElementById("reg-rut").value || null,
-    nombre_admin: document.getElementById("reg-nombre").value,
-    email_admin: document.getElementById("reg-email").value,
-    password_admin: document.getElementById("reg-password").value,
-  };
-  document.getElementById("reg-error").textContent = "";
-  try {
-    const datos = await pedir("/auth/registro-empresa", { method: "POST", body: JSON.stringify(cuerpo) });
-    token = datos.access_token;
-    localStorage.setItem("token", token);
-    await entrarAlPanel();
-  } catch (error) {
-    document.getElementById("reg-error").textContent = error.message;
   }
 }
 
