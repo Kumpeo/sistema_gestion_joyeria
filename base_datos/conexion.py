@@ -340,7 +340,7 @@ def listar_forma_pago(empresa_id: str) -> list[dict]:
         filas = conexion.execute(
             text(
                 "select id, nombre_cuota, porcentaje, descripcion from forma_pago_config "
-                "where empresa_id = :empresa_id order by porcentaje desc"
+                "where empresa_id = :empresa_id order by orden asc nulls last, porcentaje desc"
             ),
             {"empresa_id": empresa_id},
         ).mappings().all()
@@ -572,10 +572,16 @@ def crear_forma_pago_cuota(
 ) -> dict:
     engine = obtener_engine()
     with engine.begin() as conexion:
+        siguiente_orden = conexion.execute(
+            text(
+                "select coalesce(max(orden), 0) + 1 from forma_pago_config where empresa_id = :empresa_id"
+            ),
+            {"empresa_id": empresa_id},
+        ).scalar()
         fila = conexion.execute(
             text(
-                "insert into forma_pago_config (empresa_id, nombre_cuota, porcentaje, descripcion) "
-                "values (:empresa_id, :nombre_cuota, :porcentaje, :descripcion) "
+                "insert into forma_pago_config (empresa_id, nombre_cuota, porcentaje, descripcion, orden) "
+                "values (:empresa_id, :nombre_cuota, :porcentaje, :descripcion, :orden) "
                 "returning id, nombre_cuota, porcentaje, descripcion"
             ),
             {
@@ -583,6 +589,7 @@ def crear_forma_pago_cuota(
                 "nombre_cuota": nombre_cuota,
                 "porcentaje": porcentaje,
                 "descripcion": descripcion,
+                "orden": siguiente_orden,
             },
         ).mappings().one()
     return {**dict(fila), "id": str(fila["id"]), "porcentaje": float(fila["porcentaje"])}
@@ -955,28 +962,53 @@ def crear_cotizacion(
     forma_pago: list,
     total: float,
     tipo_joya_id: str,
-    metal_id: str,
-    dimensiones: dict,
-    gramos_calculados: float,
+    descripcion: str,
+    codigo: str | None,
+    metales: list[dict],
+    piedras: list[dict],
+    cadenas: list[dict],
     mano_obra: float,
     subtotal: float,
     cliente_id: str | None = None,
 ) -> dict:
-    """Guarda una cotización con un solo ítem (una joya). Todo en una transacción."""
+    """
+    Guarda una cotización con sus metales, piedras y cadenas — una joya
+    puede llevar más de uno de cada. Todo en una transacción: si algo falla
+    a mitad de camino, no queda una cotización a medio guardar.
+
+    metales: [{"metal_id":, "dimensiones":, "gramos":, "costo":}, ...]
+    piedras / cadenas: [{"descripcion":, "costo":}, ...]
+    """
     import json as _json
 
     engine = obtener_engine()
     with engine.begin() as conexion:
+        if not codigo:
+            maximo = conexion.execute(
+                text(
+                    "select max((regexp_match(codigo, '^COT-([0-9]+)$'))[1]::int) "
+                    "from cotizaciones where empresa_id = :empresa_id"
+                ),
+                {"empresa_id": empresa_id},
+            ).scalar()
+            codigo = f"COT-{(maximo or 0) + 1:04d}"
+
         cotizacion = conexion.execute(
             text(
                 "insert into cotizaciones "
-                "(empresa_id, cliente_id, margen_aplicado, impuestos_incluidos, forma_pago, total) "
-                "values (:empresa_id, :cliente_id, :margen_aplicado, :impuestos_incluidos, :forma_pago, :total) "
+                "(empresa_id, cliente_id, tipo_joya_id, descripcion, codigo, mano_obra, "
+                "margen_aplicado, impuestos_incluidos, forma_pago, total) "
+                "values (:empresa_id, :cliente_id, :tipo_joya_id, :descripcion, :codigo, :mano_obra, "
+                ":margen_aplicado, :impuestos_incluidos, :forma_pago, :total) "
                 "returning id, fecha"
             ),
             {
                 "empresa_id": empresa_id,
                 "cliente_id": cliente_id,
+                "tipo_joya_id": tipo_joya_id,
+                "descripcion": descripcion,
+                "codigo": codigo,
+                "mano_obra": mano_obra,
                 "margen_aplicado": margen_aplicado,
                 "impuestos_incluidos": _json.dumps(impuestos_incluidos),
                 "forma_pago": _json.dumps(forma_pago),
@@ -984,26 +1016,44 @@ def crear_cotizacion(
             },
         ).mappings().one()
 
-        conexion.execute(
-            text(
-                "insert into cotizacion_items "
-                "(cotizacion_id, tipo_joya_id, metal_id, dimensiones_json, gramos_calculados, "
-                "mano_obra, subtotal) "
-                "values (:cotizacion_id, :tipo_joya_id, :metal_id, :dimensiones_json, "
-                ":gramos_calculados, :mano_obra, :subtotal)"
-            ),
-            {
-                "cotizacion_id": cotizacion["id"],
-                "tipo_joya_id": tipo_joya_id,
-                "metal_id": metal_id,
-                "dimensiones_json": _json.dumps(dimensiones),
-                "gramos_calculados": gramos_calculados,
-                "mano_obra": mano_obra,
-                "subtotal": subtotal,
-            },
-        )
+        for metal in metales:
+            conexion.execute(
+                text(
+                    "insert into cotizacion_metales "
+                    "(cotizacion_id, metal_id, dimensiones_json, gramos, costo) "
+                    "values (:cotizacion_id, :metal_id, :dimensiones_json, :gramos, :costo)"
+                ),
+                {
+                    "cotizacion_id": cotizacion["id"],
+                    "metal_id": metal["metal_id"],
+                    "dimensiones_json": _json.dumps(metal["dimensiones"]),
+                    "gramos": metal["gramos"],
+                    "costo": metal["costo"],
+                },
+            )
+        for piedra in piedras:
+            conexion.execute(
+                text(
+                    "insert into cotizacion_piedras (cotizacion_id, descripcion, costo) "
+                    "values (:cotizacion_id, :descripcion, :costo)"
+                ),
+                {"cotizacion_id": cotizacion["id"], "descripcion": piedra["descripcion"], "costo": piedra["costo"]},
+            )
+        for cadena in cadenas:
+            conexion.execute(
+                text(
+                    "insert into cotizacion_cadenas (cotizacion_id, descripcion, costo) "
+                    "values (:cotizacion_id, :descripcion, :costo)"
+                ),
+                {"cotizacion_id": cotizacion["id"], "descripcion": cadena["descripcion"], "costo": cadena["costo"]},
+            )
 
-    return {"id": str(cotizacion["id"]), "fecha": cotizacion["fecha"].isoformat(), "total": total}
+    return {
+        "id": str(cotizacion["id"]),
+        "fecha": cotizacion["fecha"].isoformat(),
+        "codigo": codigo,
+        "total": total,
+    }
 
 
 def _como_json(valor):
@@ -1016,23 +1066,20 @@ def _como_json(valor):
 
 def obtener_cotizacion_completa(empresa_id: str, cotizacion_id: str) -> dict | None:
     """
-    Cotización con el detalle de su ítem (tipo de joya, metal, dimensiones) y
-    el nombre de la empresa — todo lo que necesita el generador de PDF
+    Cotización con el detalle de sus metales, piedras y cadenas, más el
+    nombre de la empresa — todo lo que necesita el generador de PDF
     (pdf/generador.py). Devuelve None si no existe o no es de esta empresa.
     """
     engine = obtener_engine()
     with engine.connect() as conexion:
         fila = conexion.execute(
             text(
-                "select c.id, c.fecha, c.margen_aplicado, c.impuestos_incluidos, "
-                "c.forma_pago, c.total, c.imagen_path, "
-                "ci.dimensiones_json, ci.gramos_calculados, ci.mano_obra, ci.subtotal, "
-                "tj.nombre as tipo_joya_nombre, m.nombre as metal_nombre, "
+                "select c.id, c.fecha, c.codigo, c.descripcion, c.mano_obra, c.margen_aplicado, "
+                "c.impuestos_incluidos, c.forma_pago, c.total, c.imagen_path, "
+                "tj.nombre as tipo_joya_nombre, "
                 "e.nombre as empresa_nombre, cl.nombre as cliente_nombre "
                 "from cotizaciones c "
-                "join cotizacion_items ci on ci.cotizacion_id = c.id "
-                "join tipos_joya tj on tj.id = ci.tipo_joya_id "
-                "join metales m on m.id = ci.metal_id "
+                "left join tipos_joya tj on tj.id = c.tipo_joya_id "
                 "join empresas e on e.id = c.empresa_id "
                 "left join clientes cl on cl.id = c.cliente_id "
                 "where c.empresa_id = :empresa_id and c.id = :cotizacion_id"
@@ -1042,18 +1089,64 @@ def obtener_cotizacion_completa(empresa_id: str, cotizacion_id: str) -> dict | N
         if not fila:
             return None
         fila = dict(fila)
+
+        metales = conexion.execute(
+            text(
+                "select cm.dimensiones_json, cm.gramos, cm.costo, m.nombre as metal_nombre "
+                "from cotizacion_metales cm "
+                "left join metales m on m.id = cm.metal_id "
+                "where cm.cotizacion_id = :cotizacion_id"
+            ),
+            {"cotizacion_id": cotizacion_id},
+        ).mappings().all()
+        piedras = conexion.execute(
+            text("select descripcion, costo from cotizacion_piedras where cotizacion_id = :cotizacion_id"),
+            {"cotizacion_id": cotizacion_id},
+        ).mappings().all()
+        cadenas = conexion.execute(
+            text("select descripcion, costo from cotizacion_cadenas where cotizacion_id = :cotizacion_id"),
+            {"cotizacion_id": cotizacion_id},
+        ).mappings().all()
+
+        metales_out = [
+            {
+                "metal_nombre": m["metal_nombre"] or "—",
+                "dimensiones": _como_json(m["dimensiones_json"]) or {},
+                "gramos": float(m["gramos"]) if m["gramos"] is not None else 0.0,
+                "costo": float(m["costo"]),
+            }
+            for m in metales
+        ]
+        piedras_out = [{"descripcion": p["descripcion"], "costo": float(p["costo"])} for p in piedras]
+        cadenas_out = [{"descripcion": cad["descripcion"], "costo": float(cad["costo"])} for cad in cadenas]
+        mano_obra = float(fila["mano_obra"]) if fila["mano_obra"] is not None else 0.0
+        margen_aplicado = float(fila["margen_aplicado"]) if fila["margen_aplicado"] is not None else 0.0
+
+        # No se guarda un total "sin IVA" aparte — se reconstruye igual que en
+        # el cálculo original (motor_calculo/calculadora.py): suma de
+        # metales + piedras + cadenas + mano de obra, con el margen aplicado.
+        subtotal_antes_margen = (
+            sum(m["costo"] for m in metales_out)
+            + sum(p["costo"] for p in piedras_out)
+            + sum(cad["costo"] for cad in cadenas_out)
+            + mano_obra
+        )
+        subtotal_con_margen = round(subtotal_antes_margen * (1 + margen_aplicado / 100))
+
         return {
             "id": str(fila["id"]),
             "fecha": fila["fecha"].isoformat(),
+            "codigo": fila["codigo"],
+            "descripcion": fila["descripcion"],
             "empresa_nombre": fila["empresa_nombre"],
             "cliente_nombre": fila["cliente_nombre"],
             "tipo_joya_nombre": fila["tipo_joya_nombre"],
-            "metal_nombre": fila["metal_nombre"],
-            "dimensiones": _como_json(fila["dimensiones_json"]) or {},
-            "gramos": float(fila["gramos_calculados"]),
-            "mano_obra": float(fila["mano_obra"]),
-            "subtotal": float(fila["subtotal"]),
-            "margen_aplicado": float(fila["margen_aplicado"]),
+            "metales": metales_out,
+            "piedras": piedras_out,
+            "cadenas": cadenas_out,
+            "mano_obra": mano_obra,
+            "subtotal_con_margen": subtotal_con_margen,
+            "margen_aplicado": margen_aplicado,
             "impuestos_incluidos": _como_json(fila["impuestos_incluidos"]) or [],
             "forma_pago": _como_json(fila["forma_pago"]) or [],
             "total": float(fila["total"]),
@@ -1066,7 +1159,8 @@ def listar_cotizaciones(empresa_id: str) -> list[dict]:
     with engine.connect() as conexion:
         filas = conexion.execute(
             text(
-                "select c.id, c.fecha, c.total, c.imagen_path, cl.nombre as cliente_nombre "
+                "select c.id, c.fecha, c.codigo, c.descripcion, c.total, c.imagen_path, "
+                "cl.nombre as cliente_nombre "
                 "from cotizaciones c "
                 "left join clientes cl on cl.id = c.cliente_id "
                 "where c.empresa_id = :empresa_id order by c.fecha desc"
@@ -1077,6 +1171,8 @@ def listar_cotizaciones(empresa_id: str) -> list[dict]:
             {
                 "id": str(fila["id"]),
                 "fecha": fila["fecha"],
+                "codigo": fila["codigo"] or "—",
+                "descripcion": fila["descripcion"] or "",
                 "total": float(fila["total"]),
                 "cliente_nombre": fila["cliente_nombre"],
                 "tiene_imagen": bool(fila["imagen_path"]),

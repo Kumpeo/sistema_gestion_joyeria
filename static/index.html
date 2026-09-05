@@ -44,6 +44,10 @@
   #tabs-app .tab-boton.activo { background: #1a4d8a; color: #fff; border-color: #1a4d8a; }
   .tab-contenido { display: none; }
   .tab-contenido.activa { display: block; }
+  .fila-item { display: flex; gap: 0.5rem; align-items: flex-end; margin-top: 0.5rem; padding: 0.5rem; background: #fff; border: 1px solid #eee; border-radius: 6px; flex-wrap: wrap; }
+  .fila-item > div { flex: 1 1 140px; }
+  .fila-item button { margin-top: 0; }
+  .fila-item .quitar-fila { flex: 0 0 auto; background: #fdecea; color: #b00020; border: 1px solid #f3c6c1; }
 </style>
 </head>
 <body>
@@ -110,19 +114,32 @@
 
   <h2>Cotizar</h2>
   <fieldset>
-    <label>Cliente (opcional)
-      <select id="cot-cliente"></select>
-    </label>
     <div class="fila">
+      <div><label>Cliente (opcional)
+        <select id="cot-cliente"></select>
+      </label></div>
       <div><label>Tipo de joya
         <select id="cot-tipo-joya" onchange="cambioTipoJoya()"></select>
       </label></div>
-      <div><label>Metal
-        <select id="cot-metal"></select>
-      </label></div>
     </div>
-    <div id="cot-dimensiones" class="fila"></div>
     <div class="fila">
+      <div><label>Descripción <input id="cot-descripcion" placeholder="ej. Anillo de compromiso, solitario"></label></div>
+      <div><label>Código <input id="cot-codigo" placeholder="Automático (ej. COT-0001)"></label></div>
+    </div>
+
+    <label style="margin-top:1rem;">Metales</label>
+    <div id="cot-metales-filas"></div>
+    <button type="button" onclick="agregarFilaMetal()">+ Agregar metal</button>
+
+    <label style="margin-top:1rem;">Piedras (opcional)</label>
+    <div id="cot-piedras-filas"></div>
+    <button type="button" onclick="agregarFilaPiedra()">+ Agregar piedra</button>
+
+    <label style="margin-top:1rem;">Cadenas (opcional)</label>
+    <div id="cot-cadenas-filas"></div>
+    <button type="button" onclick="agregarFilaCadena()">+ Agregar cadena</button>
+
+    <div class="fila" style="margin-top:1rem;">
       <div><label>Mano de obra (CLP) <input type="number" id="cot-mano-obra" value="0"></label></div>
       <div><label>Margen (%) <input type="number" id="cot-margen" value="0"></label></div>
     </div>
@@ -137,7 +154,7 @@
 
   <h2>Historial de cotizaciones</h2>
   <table id="tabla-historial">
-    <thead><tr><th>Fecha</th><th>Cliente</th><th>Total</th><th>Foto</th><th></th></tr></thead>
+    <thead><tr><th>Código</th><th>Descripción</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Foto</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
 
@@ -604,8 +621,8 @@ async function verEmpresaSoloLectura() {
       </table>
       <h3 style="font-size:1rem;">Cotizaciones (${vista.cotizaciones.length})</h3>
       <table>
-        <thead><tr><th>Fecha</th><th>Cliente</th><th>Total</th></tr></thead>
-        <tbody>${vista.cotizaciones.map(co => `<tr><td>${new Date(co.fecha).toLocaleDateString()}</td><td>${co.cliente_nombre || "—"}</td><td>$${co.total}</td></tr>`).join("") || "<tr><td colspan='3'>Sin cotizaciones.</td></tr>"}</tbody>
+        <thead><tr><th>Código</th><th>Fecha</th><th>Cliente</th><th>Total</th></tr></thead>
+        <tbody>${vista.cotizaciones.map(co => `<tr><td>${co.codigo || "—"}</td><td>${new Date(co.fecha).toLocaleDateString()}</td><td>${co.cliente_nombre || "—"}</td><td>$${co.total}</td></tr>`).join("") || "<tr><td colspan='4'>Sin cotizaciones.</td></tr>"}</tbody>
       </table>
       <h3 style="font-size:1rem;">Catálogo</h3>
       <p style="font-size:0.85rem; color:#666;">
@@ -631,9 +648,6 @@ async function cargarCatalogo() {
   const selectTipo = document.getElementById("cot-tipo-joya");
   selectTipo.innerHTML = tiposJoya.map(t => `<option value="${t.id}">${t.nombre}</option>`).join("");
 
-  const selectMetal = document.getElementById("cot-metal");
-  selectMetal.innerHTML = metales.map(m => `<option value="${m.id}">${m.nombre} — $${m.precio_por_gramo}/g</option>`).join("");
-
   const divImpuestos = document.getElementById("cot-impuestos");
   divImpuestos.innerHTML = "<label>Impuestos a incluir</label>" + impuestos.map(i => `
     <label style="display:flex; align-items:center; gap:0.4rem;">
@@ -649,24 +663,99 @@ async function cargarCatalogo() {
   renderCatalogoAdmin();
 }
 
+// Cada metal que se agrega a una cotización usa la misma fórmula de gramaje
+// (la del tipo de joya elegido), pero con su propia medida — así que al
+// cambiar el tipo de joya, las filas de metal ya agregadas quedan
+// desactualizadas y se reinician (mismo criterio que antes, cuando era un
+// solo bloque de dimensiones).
+let contadorFilaMetal = 0;
+let contadorFilaPiedra = 0;
+let contadorFilaCadena = 0;
+
 function cambioTipoJoya() {
+  contadorFilaMetal = 0;
+  document.getElementById("cot-metales-filas").innerHTML = "";
+  agregarFilaMetal();
+}
+
+function plantillaCamposDimension() {
   const tipoId = document.getElementById("cot-tipo-joya").value;
   const tipo = catalogo.tiposJoya.find(t => t.id === tipoId);
-  const div = document.getElementById("cot-dimensiones");
-  if (!tipo) { div.innerHTML = ""; return; }
-  div.innerHTML = tipo.campos_requeridos.map(campo => `
-    <label>${tipo.descripcion_campos[campo] || campo}
+  if (!tipo) return "";
+  return tipo.campos_requeridos.map(campo => `
+    <div><label>${tipo.descripcion_campos[campo] || campo}
       <input type="number" step="any" data-campo="${campo}">
-    </label>
+    </label></div>
   `).join("");
 }
 
-function leerDimensiones() {
-  const dimensiones = {};
-  document.querySelectorAll("#cot-dimensiones [data-campo]").forEach(input => {
-    dimensiones[input.dataset.campo] = parseFloat(input.value) || 0;
+function agregarFilaMetal() {
+  const id = "metal-fila-" + (contadorFilaMetal++);
+  const div = document.createElement("div");
+  div.className = "fila-item fila-metal";
+  div.id = id;
+  div.innerHTML = `
+    <div><label>Metal
+      <select class="metal-fila-select">${catalogo.metales.map(m => `<option value="${m.id}">${m.nombre} — $${m.precio_por_gramo}/g</option>`).join("")}</select>
+    </label></div>
+    ${plantillaCamposDimension()}
+    <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
+  `;
+  document.getElementById("cot-metales-filas").appendChild(div);
+}
+
+function agregarFilaPiedra() {
+  const id = "piedra-fila-" + (contadorFilaPiedra++);
+  const div = document.createElement("div");
+  div.className = "fila-item fila-piedra";
+  div.id = id;
+  div.innerHTML = `
+    <div><label>Descripción <input class="piedra-descripcion" placeholder="ej. Diamante 0.5 ct"></label></div>
+    <div><label>Costo (CLP) <input type="number" class="piedra-costo" value="0"></label></div>
+    <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
+  `;
+  document.getElementById("cot-piedras-filas").appendChild(div);
+}
+
+function agregarFilaCadena() {
+  const id = "cadena-fila-" + (contadorFilaCadena++);
+  const div = document.createElement("div");
+  div.className = "fila-item fila-cadena";
+  div.id = id;
+  div.innerHTML = `
+    <div><label>Descripción <input class="cadena-descripcion" placeholder="ej. Cadena veneciana 45cm"></label></div>
+    <div><label>Costo (CLP) <input type="number" class="cadena-costo" value="0"></label></div>
+    <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
+  `;
+  document.getElementById("cot-cadenas-filas").appendChild(div);
+}
+
+function leerMetales() {
+  return Array.from(document.querySelectorAll(".fila-metal")).map(fila => {
+    const dimensiones = {};
+    fila.querySelectorAll("[data-campo]").forEach(input => {
+      dimensiones[input.dataset.campo] = parseFloat(input.value) || 0;
+    });
+    return { metal_id: fila.querySelector(".metal-fila-select").value, dimensiones };
   });
-  return dimensiones;
+}
+
+function leerPiedras() {
+  return Array.from(document.querySelectorAll(".fila-piedra"))
+    .map(fila => ({
+      descripcion: fila.querySelector(".piedra-descripcion").value.trim(),
+      costo: parseFloat(fila.querySelector(".piedra-costo").value) || 0,
+    }))
+    .filter(p => p.descripcion);
+}
+
+function leerCadenas() {
+  return Array.from(document.querySelectorAll(".fila-cadena"))
+    .map(fila => ({
+      descripcion: fila.querySelector(".cadena-descripcion").value.trim(),
+      costo: parseFloat(fila.querySelector(".cadena-costo").value) || 0,
+    }))
+    .filter(cad => cad.descripcion);
 }
 
 function leerImpuestosSeleccionados() {
@@ -681,9 +770,9 @@ function armarPayload() {
   return {
     cliente_id: document.getElementById("cot-cliente").value || null,
     tipo_joya_id: document.getElementById("cot-tipo-joya").value,
-    metal_id: document.getElementById("cot-metal").value,
-    dimensiones: leerDimensiones(),
-    piedras: [],
+    metales: leerMetales(),
+    piedras: leerPiedras(),
+    cadenas: leerCadenas(),
     mano_obra: parseFloat(document.getElementById("cot-mano-obra").value) || 0,
     margen_pct: parseFloat(document.getElementById("cot-margen").value) || 0,
     impuestos: leerImpuestosSeleccionados(),
@@ -965,17 +1054,21 @@ async function eliminarMaterialClick(id) {
 function mostrarResultado(r) {
   const div = document.getElementById("cot-resultado");
   div.style.display = "block";
+  const filasMetales = r.metales.map(m => `<tr><td>Metal — ${m.metal_nombre} (${m.gramos} g)</td><td>$${m.costo}</td></tr>`).join("");
+  const filasPiedras = r.piedras.map(p => `<tr><td>Piedra — ${p.descripcion}</td><td>$${p.costo}</td></tr>`).join("");
+  const filasCadenas = r.cadenas.map(cad => `<tr><td>Cadena — ${cad.descripcion}</td><td>$${cad.costo}</td></tr>`).join("");
   div.innerHTML = `
-    <div>${r.tipo_joya_nombre} en ${r.metal_nombre} — ${r.gramos} g</div>
+    <div>${r.tipo_joya_nombre}</div>
     <table>
-      <tr><td>Materiales</td><td>$${r.costo_materiales}</td></tr>
-      <tr><td>Piedras</td><td>$${r.costo_piedras}</td></tr>
+      ${filasMetales}
+      ${filasPiedras}
+      ${filasCadenas}
       <tr><td>Mano de obra</td><td>$${r.mano_obra}</td></tr>
-      <tr><td>Subtotal</td><td>$${r.costo_total_antes_margen}</td></tr>
-      <tr><td>Con margen</td><td>$${r.precio_con_margen}</td></tr>
+      <tr><td>Total sin margen</td><td>$${r.costo_total_antes_margen}</td></tr>
+      <tr><td>Total sin IVA (con margen ${document.getElementById("cot-margen").value || 0}%)</td><td>$${r.precio_con_margen}</td></tr>
       ${r.impuestos_aplicados.filter(i => i.incluir).map(i => `<tr><td>${i.nombre} (${i.porcentaje}%)</td><td>incluido</td></tr>`).join("")}
     </table>
-    <div class="final">Precio final: $${r.precio_sugerido_final}</div>
+    <div class="final">Total a pagar: $${r.precio_sugerido_final}</div>
     <table>
       ${r.forma_pago.map(c => `<tr><td>${c.nombre}</td><td>$${c.monto} (${c.porcentaje}%)</td></tr>`).join("")}
     </table>
@@ -994,9 +1087,21 @@ async function calcular() {
 
 async function guardar() {
   document.getElementById("cot-error").textContent = "";
+  const descripcion = document.getElementById("cot-descripcion").value.trim();
+  if (!descripcion) {
+    document.getElementById("cot-error").textContent = "La descripción de la cotización es obligatoria.";
+    return;
+  }
   try {
-    const guardada = await pedir("/cotizaciones", { method: "POST", body: JSON.stringify(armarPayload()) });
+    const cuerpo = {
+      ...armarPayload(),
+      descripcion,
+      codigo: document.getElementById("cot-codigo").value.trim() || null,
+    };
+    const guardada = await pedir("/cotizaciones", { method: "POST", body: JSON.stringify(cuerpo) });
     mostrarResultado(guardada.calculo);
+    document.getElementById("cot-descripcion").value = "";
+    document.getElementById("cot-codigo").value = "";
     await cargarHistorial();
   } catch (error) {
     document.getElementById("cot-error").textContent = error.message;
@@ -1008,6 +1113,8 @@ async function cargarHistorial() {
   const cuerpo = document.querySelector("#tabla-historial tbody");
   cuerpo.innerHTML = cotizaciones.map(c => `
     <tr>
+      <td>${c.codigo}</td>
+      <td>${c.descripcion || "—"}</td>
       <td>${new Date(c.fecha).toLocaleString("es-CL")}</td>
       <td>${c.cliente_nombre || "—"}</td>
       <td>$${c.total}</td>
@@ -1018,7 +1125,7 @@ async function cargarHistorial() {
       </td>
       <td><button onclick="conCarga(this, () => descargarPdf('${c.id}'))">PDF</button></td>
     </tr>
-  `).join("") || "<tr><td colspan='5'>Todavía no hay cotizaciones.</td></tr>";
+  `).join("") || "<tr><td colspan='7'>Todavía no hay cotizaciones.</td></tr>";
 }
 
 async function verImagenCotizacion(id) {

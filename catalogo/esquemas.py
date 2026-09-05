@@ -41,14 +41,62 @@ class ImpuestoSeleccion(BaseModel):
     incluir: bool
 
 
-class CalculoCotizacionIn(BaseModel):
-    tipo_joya_id: str
+class MetalCotizacionIn(BaseModel):
+    """Un metal agregado a la cotización, con su propia medida — una joya puede
+    llevar más de uno (ej. anillo dos tonos), todos calculados con la misma
+    fórmula del tipo de joya."""
+
     metal_id: str
     dimensiones: dict[str, float]
-    piedras: list[float] = []
+
+
+class PiedraCotizacionIn(BaseModel):
+    """Una piedra agregada a la cotización: costo directo, no se calcula con
+    fórmula — solo se describe (ej. "Diamante 0.5 ct")."""
+
+    descripcion: str
+    costo: float = 0.0
+
+    @field_validator("descripcion")
+    @classmethod
+    def descripcion_no_vacia(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("La descripción de la piedra no puede estar vacía.")
+        return valor
+
+
+class CadenaCotizacionIn(BaseModel):
+    """Una cadena agregada a la cotización (ej. para un collar): costo
+    directo, igual que una piedra."""
+
+    descripcion: str
+    costo: float = 0.0
+
+    @field_validator("descripcion")
+    @classmethod
+    def descripcion_no_vacia(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("La descripción de la cadena no puede estar vacía.")
+        return valor
+
+
+class CalculoCotizacionIn(BaseModel):
+    tipo_joya_id: str
+    metales: list[MetalCotizacionIn]
+    piedras: list[PiedraCotizacionIn] = []
+    cadenas: list[CadenaCotizacionIn] = []
     mano_obra: float = 0.0
     margen_pct: float = 0.0
     impuestos: list[ImpuestoSeleccion] = []
+
+    @field_validator("metales")
+    @classmethod
+    def al_menos_un_metal(cls, valor: list) -> list:
+        if not valor:
+            raise ValueError("Agrega al menos un metal a la cotización.")
+        return valor
 
 
 class ImpuestoAplicado(BaseModel):
@@ -58,12 +106,32 @@ class ImpuestoAplicado(BaseModel):
     incluir: bool
 
 
+class MetalCalculadoOut(BaseModel):
+    metal_id: str
+    metal_nombre: str
+    dimensiones: dict[str, float]
+    gramos: float
+    costo: float
+
+
+class PiedraCalculadaOut(BaseModel):
+    descripcion: str
+    costo: float
+
+
+class CadenaCalculadaOut(BaseModel):
+    descripcion: str
+    costo: float
+
+
 class CalculoCotizacionOut(BaseModel):
     tipo_joya_nombre: str
-    metal_nombre: str
-    gramos: float
-    costo_materiales: float
+    metales: list[MetalCalculadoOut]
+    piedras: list[PiedraCalculadaOut]
+    cadenas: list[CadenaCalculadaOut]
+    costo_metales: float
     costo_piedras: float
+    costo_cadenas: float
     mano_obra: float
     costo_total_antes_margen: float
     precio_con_margen: float
@@ -74,11 +142,31 @@ class CalculoCotizacionOut(BaseModel):
 
 class GuardarCotizacionIn(CalculoCotizacionIn):
     cliente_id: str | None = None
+    descripcion: str
+    codigo: str | None = None
+
+    @field_validator("descripcion")
+    @classmethod
+    def descripcion_no_vacia(cls, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise ValueError("La descripción de la cotización no puede estar vacía.")
+        return valor
+
+    @field_validator("codigo")
+    @classmethod
+    def codigo_limpio(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
 
 
 class CotizacionGuardadaOut(BaseModel):
     id: str
     fecha: str
+    codigo: str
+    descripcion: str
     total: float
     cliente_nombre: str | None = None
     calculo: CalculoCotizacionOut
@@ -87,6 +175,8 @@ class CotizacionGuardadaOut(BaseModel):
 class CotizacionResumenOut(BaseModel):
     id: str
     fecha: str
+    codigo: str
+    descripcion: str
     total: float
     cliente_nombre: str | None = None
     tiene_imagen: bool = False

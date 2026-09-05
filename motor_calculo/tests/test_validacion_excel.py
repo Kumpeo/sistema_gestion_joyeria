@@ -48,10 +48,13 @@ def test_gramos_con_densidades_reales_por_metal():
 def test_precio_final_con_piedras_mano_obra_e_impuestos():
     resultado = calcular_precio_final(
         formula_clave="calcular_gramos_anillo",
-        dimensiones={"numero_anillo": 14, "ancho_mm": 3.5, "alto_mm": 2},
-        densidad_metal=0.01480,
-        precio_por_gramo=100400,
+        metales=[{
+            "dimensiones": {"numero_anillo": 14, "ancho_mm": 3.5, "alto_mm": 2},
+            "densidad": 0.01480,
+            "precio_por_gramo": 100400,
+        }],
         piedras=[196000],  # 40 diamantes x 4900, como en el ejemplo real
+        cadenas=[],
         mano_obra=100000,
         margen_pct=30,
         impuestos=[
@@ -64,6 +67,37 @@ def test_precio_final_con_piedras_mano_obra_e_impuestos():
     assert resultado.precio_sugerido_final > resultado.costo_total_antes_margen
     # Si el recargo no está incluido, no debe afectar el resultado
     assert resultado.impuestos_aplicados[1]["incluir"] is False
+
+
+def test_precio_final_con_dos_metales_y_cadena():
+    # Anillo dos tonos: mismo tipo de joya, dos metales distintos, cada uno
+    # con su propia medida — más una cadena, para probar que ambos ítems se
+    # suman al costo total antes del margen.
+    resultado = calcular_precio_final(
+        formula_clave="calcular_gramos_anillo",
+        metales=[
+            {
+                "dimensiones": {"numero_anillo": 14, "ancho_mm": 2, "alto_mm": 2},
+                "densidad": 0.01480,
+                "precio_por_gramo": 100000,
+            },
+            {
+                "dimensiones": {"numero_anillo": 14, "ancho_mm": 1.5, "alto_mm": 2},
+                "densidad": 0.01930,
+                "precio_por_gramo": 55000,
+            },
+        ],
+        piedras=[],
+        cadenas=[30000],
+        mano_obra=0,
+        margen_pct=0,
+        impuestos=[],
+    )
+    assert len(resultado.metales) == 2
+    assert resultado.costo_metales > 0
+    assert resultado.costo_cadenas == 30000
+    esperado = resultado.costo_metales + resultado.costo_cadenas
+    assert resultado.costo_total_antes_margen == round(esperado)
 
 
 def test_forma_pago_suma_100_por_ciento():

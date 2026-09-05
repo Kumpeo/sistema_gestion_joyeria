@@ -273,9 +273,12 @@ def _calcular(datos: CalculoCotizacionIn, empresa_id: str) -> tuple[CalculoCotiz
     if not tipo_joya:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese tipo de joya no existe en tu catálogo.")
 
-    metal = obtener_metal_de_empresa(empresa_id, datos.metal_id)
-    if not metal:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese metal no existe en tu catálogo.")
+    metales_catalogo = {}
+    for item in datos.metales:
+        metal = obtener_metal_de_empresa(empresa_id, item.metal_id)
+        if not metal:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Uno de los metales elegidos no existe en tu catálogo.")
+        metales_catalogo[item.metal_id] = metal
 
     todos_los_impuestos = {i["id"]: i for i in listar_impuestos(empresa_id)}
     seleccion_por_id = {str(s.id): s.incluir for s in datos.impuestos}
@@ -294,10 +297,16 @@ def _calcular(datos: CalculoCotizacionIn, empresa_id: str) -> tuple[CalculoCotiz
     try:
         resultado = calcular_precio_final(
             formula_clave=tipo_joya["formula_clave"],
-            dimensiones=datos.dimensiones,
-            densidad_metal=metal["densidad"],
-            precio_por_gramo=metal["precio_por_gramo"],
-            piedras=datos.piedras,
+            metales=[
+                {
+                    "dimensiones": item.dimensiones,
+                    "densidad": metales_catalogo[item.metal_id]["densidad"],
+                    "precio_por_gramo": metales_catalogo[item.metal_id]["precio_por_gramo"],
+                }
+                for item in datos.metales
+            ],
+            piedras=[p.costo for p in datos.piedras],
+            cadenas=[cad.costo for cad in datos.cadenas],
             mano_obra=datos.mano_obra,
             margen_pct=datos.margen_pct,
             impuestos=impuestos_para_calculo,
@@ -314,12 +323,25 @@ def _calcular(datos: CalculoCotizacionIn, empresa_id: str) -> tuple[CalculoCotiz
         [{"nombre": c["nombre_cuota"], "descripcion": c["descripcion"], "porcentaje": c["porcentaje"]} for c in cuotas],
     )
 
+    metales_detalle = [
+        {
+            "metal_id": item.metal_id,
+            "metal_nombre": metales_catalogo[item.metal_id]["nombre"],
+            "dimensiones": item.dimensiones,
+            "gramos": calculado.gramos,
+            "costo": calculado.costo,
+        }
+        for item, calculado in zip(datos.metales, resultado.metales)
+    ]
+
     salida = CalculoCotizacionOut(
         tipo_joya_nombre=tipo_joya["nombre"],
-        metal_nombre=metal["nombre"],
-        gramos=resultado.gramos,
-        costo_materiales=resultado.costo_materiales,
+        metales=metales_detalle,
+        piedras=[{"descripcion": p.descripcion, "costo": p.costo} for p in datos.piedras],
+        cadenas=[{"descripcion": cad.descripcion, "costo": cad.costo} for cad in datos.cadenas],
+        costo_metales=resultado.costo_metales,
         costo_piedras=resultado.costo_piedras,
+        costo_cadenas=resultado.costo_cadenas,
         mano_obra=resultado.mano_obra,
         costo_total_antes_margen=resultado.costo_total_antes_margen,
         precio_con_margen=resultado.precio_con_margen,
@@ -327,7 +349,7 @@ def _calcular(datos: CalculoCotizacionIn, empresa_id: str) -> tuple[CalculoCotiz
         precio_sugerido_final=resultado.precio_sugerido_final,
         forma_pago=forma_pago,
     )
-    return salida, {"gramos": resultado.gramos}
+    return salida, {"metales_detalle": metales_detalle}
 
 
 @router.post("/cotizaciones/calcular", response_model=CalculoCotizacionOut)
@@ -362,9 +384,11 @@ def guardar_cotizacion(
         forma_pago=salida.forma_pago,
         total=salida.precio_sugerido_final,
         tipo_joya_id=datos.tipo_joya_id,
-        metal_id=datos.metal_id,
-        dimensiones=datos.dimensiones,
-        gramos_calculados=extra["gramos"],
+        descripcion=datos.descripcion,
+        codigo=datos.codigo,
+        metales=extra["metales_detalle"],
+        piedras=[{"descripcion": p.descripcion, "costo": p.costo} for p in datos.piedras],
+        cadenas=[{"descripcion": cad.descripcion, "costo": cad.costo} for cad in datos.cadenas],
         mano_obra=datos.mano_obra,
         subtotal=salida.costo_total_antes_margen,
         cliente_id=datos.cliente_id,
@@ -373,6 +397,8 @@ def guardar_cotizacion(
     return CotizacionGuardadaOut(
         id=guardada["id"],
         fecha=guardada["fecha"],
+        codigo=guardada["codigo"],
+        descripcion=datos.descripcion,
         total=guardada["total"],
         cliente_nombre=cliente_nombre,
         calculo=salida,
@@ -387,6 +413,8 @@ def obtener_cotizaciones(usuario: UsuarioActual = Depends(obtener_usuario_desde_
         {
             "id": f["id"],
             "fecha": f["fecha"].isoformat(),
+            "codigo": f["codigo"],
+            "descripcion": f["descripcion"],
             "total": f["total"],
             "cliente_nombre": f.get("cliente_nombre"),
             "tiene_imagen": f["tiene_imagen"],

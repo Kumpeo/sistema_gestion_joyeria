@@ -53,9 +53,9 @@ def generar_pdf_cotizacion(datos: dict) -> bytes:
     """
     datos: dict con las llaves que devuelve
     `base_datos.conexion.obtener_cotizacion_completa`:
-    id, fecha, empresa_nombre, tipo_joya_nombre, metal_nombre, dimensiones,
-    gramos, mano_obra, subtotal, margen_aplicado, impuestos_incluidos,
-    forma_pago, total.
+    id, fecha, codigo, descripcion, empresa_nombre, tipo_joya_nombre,
+    metales (lista), piedras (lista), cadenas (lista), margen_aplicado,
+    impuestos_incluidos, forma_pago, total.
     """
     buffer = io.BytesIO()
     documento = SimpleDocTemplate(
@@ -68,7 +68,7 @@ def generar_pdf_cotizacion(datos: dict) -> bytes:
     elementos.append(Paragraph(datos["empresa_nombre"], estilos["Title"]))
     elementos.append(
         Paragraph(
-            f"Cotización #{datos['id'][:8]} — {_formatear_fecha(datos['fecha'])}",
+            f"Cotización {datos.get('codigo') or ('#' + datos['id'][:8])} — {_formatear_fecha(datos['fecha'])}",
             estilos["Normal"],
         )
     )
@@ -76,15 +76,10 @@ def generar_pdf_cotizacion(datos: dict) -> bytes:
         elementos.append(Paragraph(f"Cliente: {datos['cliente_nombre']}", estilos["Normal"]))
     elementos.append(Spacer(1, 0.6 * cm))
 
-    elementos.append(
-        Paragraph(
-            f"{datos['tipo_joya_nombre']} en {datos['metal_nombre']} — {datos['gramos']} g",
-            estilos["Heading2"],
-        )
-    )
-    dimensiones = ", ".join(f"{clave}: {valor}" for clave, valor in datos["dimensiones"].items())
-    if dimensiones:
-        elementos.append(Paragraph(f"Dimensiones: {dimensiones}", estilos["Normal"]))
+    titulo_pieza = datos.get("tipo_joya_nombre") or "Cotización"
+    elementos.append(Paragraph(titulo_pieza, estilos["Heading2"]))
+    if datos.get("descripcion"):
+        elementos.append(Paragraph(datos["descripcion"], estilos["Normal"]))
     elementos.append(Spacer(1, 0.4 * cm))
 
     if datos.get("imagen_bytes"):
@@ -93,13 +88,46 @@ def generar_pdf_cotizacion(datos: dict) -> bytes:
             elementos.append(imagen_pdf)
             elementos.append(Spacer(1, 0.4 * cm))
 
+    # Detalle por concepto — metales, piedras y cadenas se muestran por
+    # separado, cada uno con su propia descripción, para que quede claro qué
+    # compone el precio. El detalle va envuelto en Paragraph para que el
+    # texto largo (varias dimensiones, descripciones largas) haga salto de
+    # línea dentro de la columna en vez de salirse y pisar la columna de al lado.
+    estilo_celda = estilos["Normal"]
+    filas_detalle = [["Concepto", "Detalle", "Costo"]]
+    for metal in datos.get("metales", []):
+        dimensiones = ", ".join(f"{clave}: {valor}" for clave, valor in metal.get("dimensiones", {}).items())
+        detalle = f"{metal['metal_nombre']} — {metal['gramos']} g"
+        if dimensiones:
+            detalle += f" ({dimensiones})"
+        filas_detalle.append(["Metal", Paragraph(detalle, estilo_celda), _formatear_monto(metal["costo"])])
+    for piedra in datos.get("piedras", []):
+        filas_detalle.append(["Piedra", Paragraph(piedra["descripcion"], estilo_celda), _formatear_monto(piedra["costo"])])
+    for cadena in datos.get("cadenas", []):
+        filas_detalle.append(["Cadena", Paragraph(cadena["descripcion"], estilo_celda), _formatear_monto(cadena["costo"])])
+
+    if len(filas_detalle) > 1:
+        tabla_detalle = Table(filas_detalle, colWidths=[2.5 * cm, 9 * cm, 3.5 * cm])
+        tabla_detalle.setStyle(
+            TableStyle(
+                [
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f0f0f0")),
+                    ("ALIGN", (2, 0), (2, -1), "RIGHT"),
+                ]
+            )
+        )
+        elementos.append(tabla_detalle)
+        elementos.append(Spacer(1, 0.4 * cm))
+
     filas_costos = [["Concepto", "Monto"]]
-    filas_costos.append(["Subtotal (materiales + mano de obra)", _formatear_monto(datos["subtotal"])])
+    filas_costos.append(["Mano de obra", _formatear_monto(datos["mano_obra"])])
     filas_costos.append([f"Margen aplicado ({datos['margen_aplicado']}%)", ""])
+    filas_costos.append(["Total sin IVA", _formatear_monto(datos["subtotal_con_margen"])])
     for impuesto in datos["impuestos_incluidos"]:
         if impuesto.get("incluir"):
             filas_costos.append([f"{impuesto['nombre']} ({impuesto['porcentaje']}%)", "incluido"])
-    filas_costos.append(["Precio final", _formatear_monto(datos["total"])])
+    filas_costos.append(["Total a pagar", _formatear_monto(datos["total"])])
 
     tabla_costos = Table(filas_costos, colWidths=[11 * cm, 4 * cm])
     tabla_costos.setStyle(
