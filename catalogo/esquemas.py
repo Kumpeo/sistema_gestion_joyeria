@@ -43,11 +43,14 @@ class ImpuestoSeleccion(BaseModel):
 
 class MetalCotizacionIn(BaseModel):
     """Un metal agregado a la cotización, con su propia medida — una joya puede
-    llevar más de uno (ej. anillo dos tonos), todos calculados con la misma
-    fórmula del tipo de joya."""
+    llevar más de uno (ej. anillo dos tonos). Por defecto el peso se calcula
+    con la fórmula del tipo de joya a partir de `dimensiones`; si en cambio
+    se pesó el metal directo en una balanza, se manda `gramos` y ese valor
+    se usa tal cual (`dimensiones` se ignora en ese caso)."""
 
     metal_id: str
-    dimensiones: dict[str, float]
+    dimensiones: dict[str, float] = {}
+    gramos: float | None = None
 
 
 class PiedraCotizacionIn(BaseModel):

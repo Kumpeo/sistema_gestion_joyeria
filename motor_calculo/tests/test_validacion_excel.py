@@ -100,6 +100,24 @@ def test_precio_final_con_dos_metales_y_cadena():
     assert resultado.costo_total_antes_margen == round(esperado)
 
 
+def test_metal_con_peso_directo_en_gramos():
+    # Caso real: a veces el metal se pesa directo en una balanza y se
+    # multiplica por el precio, sin pasar por la fórmula de dimensiones.
+    resultado = calcular_precio_final(
+        formula_clave="calcular_gramos_anillo",
+        metales=[
+            {"gramos": 5.0, "densidad": 0.01480, "precio_por_gramo": 100000},
+        ],
+        piedras=[],
+        cadenas=[],
+        mano_obra=0,
+        margen_pct=0,
+        impuestos=[],
+    )
+    assert resultado.metales[0].gramos == 5.0
+    assert resultado.costo_metales == 500000
+
+
 def test_forma_pago_suma_100_por_ciento():
     cuotas = [
         {"nombre": "Primer pago", "porcentaje": 20, "descripcion": "Aprobado el presupuesto"},

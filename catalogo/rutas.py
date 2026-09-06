@@ -300,6 +300,7 @@ def _calcular(datos: CalculoCotizacionIn, empresa_id: str) -> tuple[CalculoCotiz
             metales=[
                 {
                     "dimensiones": item.dimensiones,
+                    "gramos": item.gramos,
                     "densidad": metales_catalogo[item.metal_id]["densidad"],
                     "precio_por_gramo": metales_catalogo[item.metal_id]["precio_por_gramo"],
                 }

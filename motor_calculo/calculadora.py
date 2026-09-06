@@ -63,6 +63,12 @@ def calcular_precio_final(
     metales: lista de dicts como
         [{"densidad": 19.3, "precio_por_gramo": 55000, "dimensiones": {...}}, ...]
         — uno por cada metal que lleva la joya, cada uno con su propia medida.
+        Por defecto el peso se calcula con la fórmula del tipo de joya a
+        partir de "dimensiones"; si en cambio el metal se pesó directo en
+        una balanza (caso real: a veces se pesa el metal y se multiplica
+        por el precio, sin pasar por la fórmula de dimensiones), el dict
+        puede traer "gramos" con ese peso ya medido, y entonces se usa tal
+        cual, ignorando "dimensiones".
     piedras / cadenas: listas de costos directos (uno por cada piedra o
         cadena agregada; la descripción de cada una no le importa al cálculo,
         solo el monto).
@@ -74,7 +80,10 @@ def calcular_precio_final(
     metales_calculados = []
     costo_metales = 0.0
     for metal in metales:
-        gramos = calcular_gramos(formula_clave, metal["dimensiones"], metal["densidad"])
+        if metal.get("gramos") is not None:
+            gramos = metal["gramos"]
+        else:
+            gramos = calcular_gramos(formula_clave, metal["dimensiones"], metal["densidad"])
         costo = gramos * metal["precio_por_gramo"]
         metales_calculados.append(MetalCalculado(gramos=round(gramos, 4), costo=round(costo)))
         costo_metales += costo

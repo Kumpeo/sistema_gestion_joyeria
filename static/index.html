@@ -698,10 +698,26 @@ function agregarFilaMetal() {
     <div><label>Metal
       <select class="metal-fila-select">${catalogo.metales.map(m => `<option value="${m.id}">${m.nombre} — $${m.precio_por_gramo}/g</option>`).join("")}</select>
     </label></div>
-    ${plantillaCamposDimension()}
+    <div><label>Cómo ingresar el peso
+      <select class="metal-fila-modo" onchange="cambiarModoFilaMetal(this)">
+        <option value="formula">Calcular por medida</option>
+        <option value="directo">Peso directo (gramos)</option>
+      </select>
+    </label></div>
+    <div class="metal-fila-dimensiones-wrap fila" style="flex:2 1 260px;">${plantillaCamposDimension()}</div>
+    <div class="metal-fila-gramos-wrap" style="display:none;">
+      <label>Peso (g) <input type="number" step="any" class="metal-fila-gramos" placeholder="ej. 5.2"></label>
+    </div>
     <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
   `;
   document.getElementById("cot-metales-filas").appendChild(div);
+}
+
+function cambiarModoFilaMetal(select) {
+  const fila = select.closest(".fila-metal");
+  const esDirecto = select.value === "directo";
+  fila.querySelector(".metal-fila-dimensiones-wrap").style.display = esDirecto ? "none" : "flex";
+  fila.querySelector(".metal-fila-gramos-wrap").style.display = esDirecto ? "block" : "none";
 }
 
 function agregarFilaPiedra() {
@@ -732,11 +748,17 @@ function agregarFilaCadena() {
 
 function leerMetales() {
   return Array.from(document.querySelectorAll(".fila-metal")).map(fila => {
+    const metal_id = fila.querySelector(".metal-fila-select").value;
+    const esDirecto = fila.querySelector(".metal-fila-modo").value === "directo";
+    if (esDirecto) {
+      const gramos = parseFloat(fila.querySelector(".metal-fila-gramos").value) || 0;
+      return { metal_id, dimensiones: {}, gramos };
+    }
     const dimensiones = {};
     fila.querySelectorAll("[data-campo]").forEach(input => {
       dimensiones[input.dataset.campo] = parseFloat(input.value) || 0;
     });
-    return { metal_id: fila.querySelector(".metal-fila-select").value, dimensiones };
+    return { metal_id, dimensiones, gramos: null };
   });
 }
 
