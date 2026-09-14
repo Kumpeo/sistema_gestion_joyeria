@@ -89,6 +89,8 @@
     <button class="tab-boton" id="tab-boton-catalogo" onclick="mostrarTabApp('catalogo')">Catálogo</button>
     <button class="tab-boton" id="tab-boton-proveedores" onclick="mostrarTabApp('proveedores')">Proveedores</button>
     <button class="tab-boton" id="tab-boton-materiales" onclick="mostrarTabApp('materiales')">Materiales</button>
+    <button class="tab-boton" id="tab-boton-productos" onclick="mostrarTabApp('productos')">Productos</button>
+    <button class="tab-boton" id="tab-boton-negocio" onclick="mostrarTabApp('negocio')">Mi negocio</button>
   </nav>
 
   <div id="tab-cotizar" class="tab-contenido">
@@ -154,7 +156,7 @@
 
   <h2>Historial de cotizaciones</h2>
   <table id="tabla-historial">
-    <thead><tr><th>Código</th><th>Descripción</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Foto</th><th></th></tr></thead>
+    <thead><tr><th>Código</th><th>Descripción</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Foto</th><th></th><th></th></tr></thead>
     <tbody></tbody>
   </table>
 
@@ -275,6 +277,57 @@
     <thead><tr><th>Nombre</th><th>Unidad</th><th>Costo</th><th>Proveedor</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
+  </div>
+
+  <div id="tab-productos" class="tab-contenido">
+  <h2>Productos (stock de piezas terminadas)</h2>
+  <p style="font-size:0.9em; color:#555;">
+    Un producto puede cargarse a mano acá, o nacer de una cotización ya calculada con el botón
+    "Enviar a stock" en el historial de Cotizar — en ese caso el costo y el precio de venta salen
+    precargados desde la cotización, y se pueden ajustar igual que cualquier producto manual.
+  </p>
+  <fieldset>
+    <div class="fila">
+      <div><label>Nombre <input id="prod-nombre"></label></div>
+      <div><label>Código / SKU (opcional) <input id="prod-codigo"></label></div>
+    </div>
+    <div class="fila">
+      <div><label>Costo (CLP) <input type="number" step="any" id="prod-costo"></label></div>
+      <div><label>Precio de venta (CLP) <input type="number" step="any" id="prod-precio"></label></div>
+    </div>
+    <div class="fila">
+      <div><label>Stock (unidades) <input type="number" step="1" id="prod-stock" value="1"></label></div>
+      <div><label>Estado
+        <select id="prod-estado">
+          <option value="en_stock">En stock</option>
+          <option value="vendido">Vendido</option>
+        </select>
+      </label></div>
+    </div>
+    <label>Descripción <input id="prod-descripcion"></label>
+    <button id="btn-producto" onclick="conCarga(this, guardarProducto)">Agregar producto</button>
+    <button onclick="limpiarFormularioProducto()">Cancelar</button>
+    <p class="error" id="prod-error"></p>
+  </fieldset>
+  <table id="tabla-productos">
+    <thead><tr><th>Nombre</th><th>Código</th><th>Costo</th><th>Precio venta</th><th>Stock</th><th>Estado</th><th>Origen</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+
+  <div id="tab-negocio" class="tab-contenido">
+  <h2>Mi negocio</h2>
+  <p style="font-size:0.9em; color:#555;">
+    El nombre y el RUT del negocio los administra el admin central. Acá podés subir el logo de tu
+    empresa.
+  </p>
+  <div id="negocio-logo-actual" style="margin-bottom:1rem;"></div>
+  <fieldset>
+    <label>Logo (JPEG, PNG, WEBP o GIF) <input type="file" id="negocio-logo-archivo" accept="image/*"></label>
+    <button id="btn-negocio-logo" onclick="conCarga(this, subirLogoClick)">Subir logo</button>
+    <button id="btn-negocio-logo-quitar" onclick="conCarga(this, quitarLogoClick)">Quitar logo</button>
+    <p class="error" id="negocio-error"></p>
+  </fieldset>
   </div>
 </section>
 
@@ -454,7 +507,7 @@ function cerrarSesion() {
 }
 
 function mostrarTabApp(nombre) {
-  ["cotizar", "catalogo", "proveedores", "materiales"].forEach(tab => {
+  ["cotizar", "catalogo", "proveedores", "materiales", "productos", "negocio"].forEach(tab => {
     document.getElementById("tab-" + tab).classList.toggle("activa", tab === nombre);
     document.getElementById("tab-boton-" + tab).classList.toggle("activo", tab === nombre);
   });
@@ -472,6 +525,8 @@ async function entrarAlPanel() {
     await cargarHistorial();
     await cargarProveedores();
     await cargarMateriales();
+    await cargarProductos();
+    await cargarEmpresa();
   } catch (error) {
     document.getElementById("panel-error").textContent = "No se pudo cargar el catálogo: " + error.message;
   }
@@ -1146,8 +1201,21 @@ async function cargarHistorial() {
           : `<input type="file" accept="image/*" onchange="subirImagenDesdeHistorial('${c.id}', this)">`}
       </td>
       <td><button onclick="conCarga(this, () => descargarPdf('${c.id}'))">PDF</button></td>
+      <td><button onclick="conCarga(this, () => enviarAStockClick('${c.id}'))">Enviar a stock</button></td>
     </tr>
-  `).join("") || "<tr><td colspan='7'>Todavía no hay cotizaciones.</td></tr>";
+  `).join("") || "<tr><td colspan='8'>Todavía no hay cotizaciones.</td></tr>";
+}
+
+async function enviarAStockClick(cotizacionId) {
+  if (!confirm("¿Enviar esta cotización a stock de productos terminados? Se crea un producto nuevo con su costo y precio como punto de partida — la cotización en sí no se modifica.")) return;
+  try {
+    await pedir("/productos/desde-cotizacion/" + cotizacionId, { method: "POST", body: JSON.stringify({ stock: 1 }) });
+    await cargarProductos();
+    mostrarTabApp("productos");
+    alert("Producto creado en la pestaña Productos — revisa el costo y el precio de venta ahí.");
+  } catch (error) {
+    alert("No se pudo enviar a stock: " + error.message);
+  }
 }
 
 async function verImagenCotizacion(id) {
@@ -1467,6 +1535,157 @@ async function eliminarCuotaClick(id) {
     await cargarCatalogo();
   } catch (error) {
     alert(error.message);
+  }
+}
+
+// ---- Productos (stock de piezas terminadas) ----
+
+let productoEditandoId = null;
+let productos_ = []; // cache de la última carga, para poder buscar por id al editar
+
+async function cargarProductos() {
+  productos_ = await pedir("/productos");
+  renderProductos();
+}
+
+function renderProductos() {
+  const cuerpo = document.querySelector("#tabla-productos tbody");
+  cuerpo.innerHTML = productos_.map(p => `
+    <tr>
+      <td>${p.nombre}</td>
+      <td>${p.codigo || "—"}</td>
+      <td>${p.costo != null ? "$" + p.costo : "—"}</td>
+      <td>${p.precio_venta != null ? "$" + p.precio_venta : "—"}</td>
+      <td>${p.stock}</td>
+      <td>${p.estado === "vendido" ? "Vendido" : "En stock"}</td>
+      <td>${p.cotizacion_origen_codigo ? "Cotización " + p.cotizacion_origen_codigo : "Manual"}</td>
+      <td>
+        <button onclick="editarProducto('${p.id}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarProductoClick('${p.id}'))">Eliminar</button>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='8'>Todavía no hay productos en stock.</td></tr>";
+}
+
+function editarProducto(id) {
+  const p = productos_.find(x => x.id === id);
+  if (!p) return;
+  productoEditandoId = id;
+  document.getElementById("prod-nombre").value = p.nombre || "";
+  document.getElementById("prod-codigo").value = p.codigo || "";
+  document.getElementById("prod-costo").value = p.costo != null ? p.costo : "";
+  document.getElementById("prod-precio").value = p.precio_venta != null ? p.precio_venta : "";
+  document.getElementById("prod-stock").value = p.stock;
+  document.getElementById("prod-estado").value = p.estado;
+  document.getElementById("prod-descripcion").value = p.descripcion || "";
+  document.getElementById("btn-producto").textContent = "Guardar cambios";
+}
+
+function limpiarFormularioProducto() {
+  productoEditandoId = null;
+  ["prod-nombre", "prod-codigo", "prod-costo", "prod-precio", "prod-descripcion"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+  document.getElementById("prod-stock").value = "1";
+  document.getElementById("prod-estado").value = "en_stock";
+  document.getElementById("btn-producto").textContent = "Agregar producto";
+  document.getElementById("prod-error").textContent = "";
+}
+
+async function guardarProducto() {
+  document.getElementById("prod-error").textContent = "";
+  const nombre = document.getElementById("prod-nombre").value.trim();
+  if (!nombre) {
+    document.getElementById("prod-error").textContent = "El nombre es obligatorio.";
+    return;
+  }
+  const costoValor = document.getElementById("prod-costo").value;
+  const precioValor = document.getElementById("prod-precio").value;
+  const cuerpo = {
+    nombre,
+    descripcion: document.getElementById("prod-descripcion").value || null,
+    codigo: document.getElementById("prod-codigo").value || null,
+    costo: costoValor === "" ? null : parseFloat(costoValor),
+    precio_venta: precioValor === "" ? null : parseFloat(precioValor),
+    stock: parseInt(document.getElementById("prod-stock").value, 10) || 0,
+    estado: document.getElementById("prod-estado").value,
+  };
+  try {
+    if (productoEditandoId) {
+      await pedir("/productos/" + productoEditandoId, { method: "PUT", body: JSON.stringify(cuerpo) });
+    } else {
+      await pedir("/productos", { method: "POST", body: JSON.stringify(cuerpo) });
+    }
+    limpiarFormularioProducto();
+    await cargarProductos();
+  } catch (error) {
+    document.getElementById("prod-error").textContent = error.message;
+  }
+}
+
+async function eliminarProductoClick(id) {
+  if (!confirm("¿Eliminar este producto del stock?")) return;
+  try {
+    await pedir("/productos/" + id, { method: "DELETE" });
+    if (productoEditandoId === id) limpiarFormularioProducto();
+    await cargarProductos();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+// ---- Mi negocio (logo de la empresa) ----
+
+async function cargarEmpresa() {
+  try {
+    const empresa = await pedir("/empresa");
+    await mostrarLogoActual(empresa.tiene_logo);
+  } catch (error) {
+    document.getElementById("negocio-logo-actual").textContent = "";
+  }
+}
+
+async function mostrarLogoActual(tieneLogo) {
+  const div = document.getElementById("negocio-logo-actual");
+  if (!tieneLogo) {
+    div.innerHTML = "<p style=\"color:#666;\">Todavía no subiste un logo.</p>";
+    return;
+  }
+  try {
+    const respuesta = await fetch(API + "/empresa/logo", { headers: { "Authorization": "Bearer " + token } });
+    if (!respuesta.ok) throw new Error("no se pudo cargar");
+    const blob = await respuesta.blob();
+    const url = URL.createObjectURL(blob);
+    div.innerHTML = `<img src="${url}" alt="Logo del negocio" style="max-height:120px; max-width:100%; border:1px solid #ddd; border-radius:6px; padding:0.3rem;">`;
+  } catch (error) {
+    div.innerHTML = "<p style=\"color:#666;\">No se pudo mostrar el logo actual.</p>";
+  }
+}
+
+async function subirLogoClick() {
+  document.getElementById("negocio-error").textContent = "";
+  const archivo = document.getElementById("negocio-logo-archivo").files[0];
+  if (!archivo) {
+    document.getElementById("negocio-error").textContent = "Elige una imagen primero.";
+    return;
+  }
+  try {
+    await subirArchivo("/empresa/logo", archivo);
+    document.getElementById("negocio-logo-archivo").value = "";
+    await cargarEmpresa();
+  } catch (error) {
+    document.getElementById("negocio-error").textContent = error.message;
+  }
+}
+
+async function quitarLogoClick() {
+  document.getElementById("negocio-error").textContent = "";
+  if (!confirm("¿Quitar el logo actual?")) return;
+  try {
+    await pedir("/empresa/logo", { method: "DELETE" });
+    await cargarEmpresa();
+  } catch (error) {
+    document.getElementById("negocio-error").textContent = error.message;
   }
 }
 

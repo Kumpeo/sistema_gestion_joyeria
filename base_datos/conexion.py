@@ -192,6 +192,29 @@ def actualizar_datos_empresa(empresa_id: str, nombre: str, rut: str | None) -> b
         return resultado.rowcount > 0
 
 
+def obtener_empresa_por_id(empresa_id: str) -> dict | None:
+    """Datos propios de la empresa (nombre, RUT, logo) — para que su propio
+    admin los vea en la pestaña 'Mi negocio', sin pasar por el admin central."""
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text("select id, nombre, rut, logo_url from empresas where id = :empresa_id"),
+            {"empresa_id": empresa_id},
+        ).mappings().first()
+        if not fila:
+            return None
+        return {**dict(fila), "id": str(fila["id"])}
+
+
+def actualizar_logo_empresa(empresa_id: str, logo_url: str | None) -> None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        conexion.execute(
+            text("update empresas set logo_url = :logo_url where id = :empresa_id"),
+            {"empresa_id": empresa_id, "logo_url": logo_url},
+        )
+
+
 def actualizar_password_usuario(usuario_id: str, password_hash: str) -> bool:
     engine = obtener_engine()
     with engine.begin() as conexion:
@@ -1204,5 +1227,164 @@ def actualizar_imagen_cotizacion(empresa_id: str, cotizacion_id: str, imagen_pat
                 "where empresa_id = :empresa_id and id = :cotizacion_id"
             ),
             {"empresa_id": empresa_id, "cotizacion_id": cotizacion_id, "imagen_path": imagen_path},
+        )
+        return resultado.rowcount > 0
+
+
+# ============================================================
+# Maestro de productos — piezas terminadas en stock, filtrado por
+# empresa_id. Independiente del cálculo de cotización; puede nacer de una
+# cotización guardada (cotizacion_origen_id) o cargarse a mano.
+# ============================================================
+
+
+def _producto_a_dict(fila, cotizacion_origen_codigo: str | None = None) -> dict:
+    return {
+        "id": str(fila["id"]),
+        "nombre": fila["nombre"],
+        "descripcion": fila["descripcion"],
+        "codigo": fila["codigo"],
+        "costo": float(fila["costo"]) if fila["costo"] is not None else None,
+        "precio_venta": float(fila["precio_venta"]) if fila["precio_venta"] is not None else None,
+        "stock": fila["stock"],
+        "estado": fila["estado"],
+        "cotizacion_origen_id": str(fila["cotizacion_origen_id"]) if fila["cotizacion_origen_id"] else None,
+        "cotizacion_origen_codigo": cotizacion_origen_codigo,
+        "creado_en": fila["creado_en"].isoformat(),
+    }
+
+
+def crear_producto(
+    empresa_id: str,
+    nombre: str,
+    descripcion: str | None,
+    codigo: str | None,
+    costo: float | None,
+    precio_venta: float | None,
+    stock: int,
+    estado: str,
+) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into productos "
+                "(empresa_id, nombre, descripcion, codigo, costo, precio_venta, stock, estado) "
+                "values (:empresa_id, :nombre, :descripcion, :codigo, :costo, :precio_venta, :stock, :estado) "
+                "returning id, nombre, descripcion, codigo, costo, precio_venta, stock, estado, "
+                "cotizacion_origen_id, creado_en"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": nombre,
+                "descripcion": descripcion,
+                "codigo": codigo,
+                "costo": costo,
+                "precio_venta": precio_venta,
+                "stock": stock,
+                "estado": estado,
+            },
+        ).mappings().one()
+    return _producto_a_dict(fila)
+
+
+def crear_producto_desde_cotizacion(
+    empresa_id: str,
+    cotizacion_id: str,
+    nombre: str,
+    codigo: str | None,
+    costo: float,
+    precio_venta: float,
+    stock: int,
+) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into productos "
+                "(empresa_id, nombre, descripcion, codigo, costo, precio_venta, stock, estado, "
+                "cotizacion_origen_id) "
+                "values (:empresa_id, :nombre, :descripcion, :codigo, :costo, :precio_venta, :stock, "
+                "'en_stock', :cotizacion_id) "
+                "returning id, nombre, descripcion, codigo, costo, precio_venta, stock, estado, "
+                "cotizacion_origen_id, creado_en"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "nombre": nombre,
+                "descripcion": f"Desde cotización {codigo}" if codigo else "Desde una cotización",
+                "codigo": codigo,
+                "costo": costo,
+                "precio_venta": precio_venta,
+                "stock": stock,
+                "cotizacion_id": cotizacion_id,
+            },
+        ).mappings().one()
+    return _producto_a_dict(fila, cotizacion_origen_codigo=codigo)
+
+
+def listar_productos(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text(
+                "select p.id, p.nombre, p.descripcion, p.codigo, p.costo, p.precio_venta, "
+                "p.stock, p.estado, p.cotizacion_origen_id, p.creado_en, c.codigo as cotizacion_codigo "
+                "from productos p "
+                "left join cotizaciones c on c.id = p.cotizacion_origen_id "
+                "where p.empresa_id = :empresa_id order by p.creado_en desc"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [
+            _producto_a_dict(fila, cotizacion_origen_codigo=fila["cotizacion_codigo"]) for fila in filas
+        ]
+
+
+def actualizar_producto(
+    empresa_id: str,
+    producto_id: str,
+    nombre: str,
+    descripcion: str | None,
+    codigo: str | None,
+    costo: float | None,
+    precio_venta: float | None,
+    stock: int,
+    estado: str,
+) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update productos set nombre = :nombre, descripcion = :descripcion, "
+                "codigo = :codigo, costo = :costo, precio_venta = :precio_venta, "
+                "stock = :stock, estado = :estado "
+                "where empresa_id = :empresa_id and id = :producto_id "
+                "returning id, nombre, descripcion, codigo, costo, precio_venta, stock, estado, "
+                "cotizacion_origen_id, creado_en"
+            ),
+            {
+                "nombre": nombre,
+                "descripcion": descripcion,
+                "codigo": codigo,
+                "costo": costo,
+                "precio_venta": precio_venta,
+                "stock": stock,
+                "estado": estado,
+                "empresa_id": empresa_id,
+                "producto_id": producto_id,
+            },
+        ).mappings().first()
+        if not fila:
+            return None
+        return _producto_a_dict(fila)
+
+
+def eliminar_producto(empresa_id: str, producto_id: str) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text("delete from productos where empresa_id = :empresa_id and id = :producto_id"),
+            {"empresa_id": empresa_id, "producto_id": producto_id},
         )
         return resultado.rowcount > 0
