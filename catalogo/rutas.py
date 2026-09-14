@@ -417,6 +417,7 @@ def obtener_cotizaciones(usuario: UsuarioActual = Depends(obtener_usuario_desde_
             "codigo": f["codigo"],
             "descripcion": f["descripcion"],
             "total": f["total"],
+            "cliente_id": f.get("cliente_id"),
             "cliente_nombre": f.get("cliente_nombre"),
             "tiene_imagen": f["tiene_imagen"],
         }

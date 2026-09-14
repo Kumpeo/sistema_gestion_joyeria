@@ -1182,7 +1182,7 @@ def listar_cotizaciones(empresa_id: str) -> list[dict]:
     with engine.connect() as conexion:
         filas = conexion.execute(
             text(
-                "select c.id, c.fecha, c.codigo, c.descripcion, c.total, c.imagen_path, "
+                "select c.id, c.cliente_id, c.fecha, c.codigo, c.descripcion, c.total, c.imagen_path, "
                 "cl.nombre as cliente_nombre "
                 "from cotizaciones c "
                 "left join clientes cl on cl.id = c.cliente_id "
@@ -1193,6 +1193,7 @@ def listar_cotizaciones(empresa_id: str) -> list[dict]:
         return [
             {
                 "id": str(fila["id"]),
+                "cliente_id": str(fila["cliente_id"]) if fila["cliente_id"] else None,
                 "fecha": fila["fecha"],
                 "codigo": fila["codigo"] or "—",
                 "descripcion": fila["descripcion"] or "",
@@ -1388,3 +1389,237 @@ def eliminar_producto(empresa_id: str, producto_id: str) -> bool:
             {"empresa_id": empresa_id, "producto_id": producto_id},
         )
         return resultado.rowcount > 0
+
+
+# ============================================================
+# Ventas — registra que una cotización o un producto en stock se vendió de
+# verdad, con quién, por cuánto y cómo se está cobrando. Filtrado por
+# empresa_id. Redcompra se paga en un solo movimiento (código de
+# transacción); cualquier otro medio arma un plan de cuotas (venta_cuotas).
+# ============================================================
+
+
+def _fila_venta_a_dict(fila, cuotas_filas) -> dict:
+    cuotas = [
+        {
+            "id": str(c["id"]),
+            "numero": c["numero"],
+            "monto": float(c["monto"]),
+            "fecha_vencimiento": c["fecha_vencimiento"].isoformat() if c["fecha_vencimiento"] else None,
+            "pagada": c["pagada"],
+            "fecha_pago": c["fecha_pago"].isoformat() if c["fecha_pago"] else None,
+        }
+        for c in cuotas_filas
+    ]
+    monto_pendiente = round(sum(c["monto"] for c in cuotas if not c["pagada"]), 2)
+    return {
+        "id": str(fila["id"]),
+        "cliente_id": str(fila["cliente_id"]) if fila["cliente_id"] else None,
+        "cliente_nombre": fila["cliente_nombre"],
+        "producto_id": str(fila["producto_id"]) if fila["producto_id"] else None,
+        "producto_nombre": fila["producto_nombre"],
+        "cotizacion_id": str(fila["cotizacion_id"]) if fila["cotizacion_id"] else None,
+        "cotizacion_codigo": fila["cotizacion_codigo"],
+        "descripcion": fila["descripcion"],
+        "total": float(fila["total"]),
+        "medio_pago": fila["medio_pago"],
+        "estado_pago": fila["estado_pago"],
+        "codigo_transaccion": fila["codigo_transaccion"],
+        "fecha": fila["fecha"].isoformat(),
+        "cuotas": cuotas,
+        "monto_pendiente": monto_pendiente,
+    }
+
+
+def _obtener_venta_interna(conexion, empresa_id: str, venta_id: str) -> dict | None:
+    fila = conexion.execute(
+        text(
+            "select v.id, v.cliente_id, v.producto_id, v.cotizacion_id, v.descripcion, v.total, "
+            "v.medio_pago, v.estado_pago, v.codigo_transaccion, v.fecha, "
+            "cl.nombre as cliente_nombre, p.nombre as producto_nombre, c.codigo as cotizacion_codigo "
+            "from ventas v "
+            "left join clientes cl on cl.id = v.cliente_id "
+            "left join productos p on p.id = v.producto_id "
+            "left join cotizaciones c on c.id = v.cotizacion_id "
+            "where v.empresa_id = :empresa_id and v.id = :venta_id"
+        ),
+        {"empresa_id": empresa_id, "venta_id": venta_id},
+    ).mappings().first()
+    if not fila:
+        return None
+    cuotas_filas = conexion.execute(
+        text(
+            "select id, numero, monto, fecha_vencimiento, pagada, fecha_pago from venta_cuotas "
+            "where venta_id = :venta_id order by numero"
+        ),
+        {"venta_id": venta_id},
+    ).mappings().all()
+    return _fila_venta_a_dict(fila, cuotas_filas)
+
+
+def crear_venta(
+    empresa_id: str,
+    cliente_id: str | None,
+    producto_id: str | None,
+    cotizacion_id: str | None,
+    descripcion: str | None,
+    total: float,
+    medio_pago: str,
+    estado_pago: str,
+    codigo_transaccion: str | None,
+    cuotas: list[dict],
+) -> dict:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "insert into ventas "
+                "(empresa_id, cliente_id, producto_id, cotizacion_id, descripcion, total, "
+                "medio_pago, estado_pago, codigo_transaccion) "
+                "values (:empresa_id, :cliente_id, :producto_id, :cotizacion_id, :descripcion, :total, "
+                ":medio_pago, :estado_pago, :codigo_transaccion) "
+                "returning id"
+            ),
+            {
+                "empresa_id": empresa_id,
+                "cliente_id": cliente_id,
+                "producto_id": producto_id,
+                "cotizacion_id": cotizacion_id,
+                "descripcion": descripcion,
+                "total": total,
+                "medio_pago": medio_pago,
+                "estado_pago": estado_pago,
+                "codigo_transaccion": codigo_transaccion,
+            },
+        ).mappings().one()
+        venta_id = fila["id"]
+
+        for cuota in cuotas:
+            conexion.execute(
+                text(
+                    "insert into venta_cuotas (venta_id, numero, monto, fecha_vencimiento) "
+                    "values (:venta_id, :numero, :monto, :fecha_vencimiento)"
+                ),
+                {
+                    "venta_id": venta_id,
+                    "numero": cuota["numero"],
+                    "monto": cuota["monto"],
+                    "fecha_vencimiento": cuota.get("fecha_vencimiento"),
+                },
+            )
+
+        return _obtener_venta_interna(conexion, empresa_id, str(venta_id))
+
+
+def listar_ventas(empresa_id: str) -> list[dict]:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        filas = conexion.execute(
+            text("select id from ventas where empresa_id = :empresa_id order by fecha desc"),
+            {"empresa_id": empresa_id},
+        ).mappings().all()
+        return [_obtener_venta_interna(conexion, empresa_id, str(f["id"])) for f in filas]
+
+
+def obtener_venta_por_id(empresa_id: str, venta_id: str) -> dict | None:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        return _obtener_venta_interna(conexion, empresa_id, venta_id)
+
+
+def eliminar_venta(empresa_id: str, venta_id: str) -> bool:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        resultado = conexion.execute(
+            text("delete from ventas where empresa_id = :empresa_id and id = :venta_id"),
+            {"empresa_id": empresa_id, "venta_id": venta_id},
+        )
+        return resultado.rowcount > 0
+
+
+def marcar_cuota_venta(empresa_id: str, venta_id: str, cuota_id: str, pagada: bool) -> dict | None:
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        venta_fila = conexion.execute(
+            text("select id from ventas where empresa_id = :empresa_id and id = :venta_id"),
+            {"empresa_id": empresa_id, "venta_id": venta_id},
+        ).mappings().first()
+        if not venta_fila:
+            return None
+
+        resultado = conexion.execute(
+            text(
+                "update venta_cuotas set pagada = :pagada, "
+                "fecha_pago = case when :pagada then now() else null end "
+                "where venta_id = :venta_id and id = :cuota_id"
+            ),
+            {"pagada": pagada, "venta_id": venta_id, "cuota_id": cuota_id},
+        )
+        if resultado.rowcount == 0:
+            return None
+
+        pendientes = conexion.execute(
+            text("select count(*) from venta_cuotas where venta_id = :venta_id and pagada = false"),
+            {"venta_id": venta_id},
+        ).scalar()
+        nuevo_estado = "pagada" if pendientes == 0 else "pendiente"
+        conexion.execute(
+            text("update ventas set estado_pago = :estado where id = :venta_id"),
+            {"estado": nuevo_estado, "venta_id": venta_id},
+        )
+        return _obtener_venta_interna(conexion, empresa_id, venta_id)
+
+
+def obtener_resumen_cobros(empresa_id: str) -> dict:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select coalesce(sum(vc.monto), 0) as pendiente_total, "
+                "count(*) filter (where vc.fecha_vencimiento < current_date) as cuotas_vencidas "
+                "from venta_cuotas vc join ventas v on v.id = vc.venta_id "
+                "where v.empresa_id = :empresa_id and vc.pagada = false"
+            ),
+            {"empresa_id": empresa_id},
+        ).mappings().one()
+        return {
+            "pendiente_total": float(fila["pendiente_total"]),
+            "cuotas_vencidas": fila["cuotas_vencidas"],
+        }
+
+
+def obtener_producto_de_empresa(empresa_id: str, producto_id: str) -> dict | None:
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select id, nombre, stock, estado, precio_venta from productos "
+                "where empresa_id = :empresa_id and id = :producto_id"
+            ),
+            {"empresa_id": empresa_id, "producto_id": producto_id},
+        ).mappings().first()
+        if not fila:
+            return None
+        return {
+            **dict(fila),
+            "id": str(fila["id"]),
+            "precio_venta": float(fila["precio_venta"]) if fila["precio_venta"] is not None else None,
+        }
+
+
+def descontar_stock_producto(empresa_id: str, producto_id: str, cantidad: int = 1) -> dict | None:
+    """Descuenta stock de forma atómica — la condición `stock >= :cantidad` en
+    el where evita que quede en negativo si dos ventas chocan al mismo tiempo.
+    Si el stock llega a 0, el producto pasa a 'vendido' solo."""
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        fila = conexion.execute(
+            text(
+                "update productos set stock = stock - :cantidad, "
+                "estado = case when stock - :cantidad <= 0 then 'vendido' else estado end "
+                "where empresa_id = :empresa_id and id = :producto_id and stock >= :cantidad "
+                "returning id"
+            ),
+            {"empresa_id": empresa_id, "producto_id": producto_id, "cantidad": cantidad},
+        ).mappings().first()
+        return dict(fila) if fila else None

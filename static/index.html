@@ -90,6 +90,7 @@
     <button class="tab-boton" id="tab-boton-proveedores" onclick="mostrarTabApp('proveedores')">Proveedores</button>
     <button class="tab-boton" id="tab-boton-materiales" onclick="mostrarTabApp('materiales')">Materiales</button>
     <button class="tab-boton" id="tab-boton-productos" onclick="mostrarTabApp('productos')">Productos</button>
+    <button class="tab-boton" id="tab-boton-ventas" onclick="mostrarTabApp('ventas')">Ventas</button>
     <button class="tab-boton" id="tab-boton-negocio" onclick="mostrarTabApp('negocio')">Mi negocio</button>
   </nav>
 
@@ -156,7 +157,7 @@
 
   <h2>Historial de cotizaciones</h2>
   <table id="tabla-historial">
-    <thead><tr><th>Código</th><th>Descripción</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Foto</th><th></th><th></th></tr></thead>
+    <thead><tr><th>Código</th><th>Descripción</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Foto</th><th></th><th></th><th></th></tr></thead>
     <tbody></tbody>
   </table>
 
@@ -311,6 +312,52 @@
   </fieldset>
   <table id="tabla-productos">
     <thead><tr><th>Nombre</th><th>Código</th><th>Costo</th><th>Precio venta</th><th>Stock</th><th>Estado</th><th>Origen</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+
+  <div id="tab-ventas" class="tab-contenido">
+  <h2>Ventas</h2>
+  <div id="ventas-resumen-cobros" style="margin-bottom:1rem; font-size:0.95em;"></div>
+  <p style="font-size:0.9em; color:#555;">
+    Usa el botón "Vender" en Productos o en el historial de Cotizar para precargar este
+    formulario, o complétalo a mano para una venta suelta.
+  </p>
+  <fieldset>
+    <p id="venta-origen-nota" style="font-size:0.85em; color:#1a4d8a; display:none;"></p>
+    <input type="hidden" id="venta-producto-id">
+    <input type="hidden" id="venta-cotizacion-id">
+    <div class="fila">
+      <div><label>Cliente (opcional)
+        <select id="venta-cliente"></select>
+      </label></div>
+      <div><label>Total (CLP) <input type="number" step="any" id="venta-total"></label></div>
+    </div>
+    <label>Descripción <input id="venta-descripcion" placeholder="Si no viene de un producto o cotización, describe qué se vendió"></label>
+    <div class="fila">
+      <div><label>Medio de pago
+        <select id="venta-medio-pago" onchange="cambiarModoPagoVenta()">
+          <option value="redcompra">Redcompra (tarjeta)</option>
+          <option value="efectivo">Efectivo</option>
+          <option value="transferencia">Transferencia</option>
+          <option value="otro">Otro</option>
+        </select>
+      </label></div>
+      <div id="venta-redcompra-wrap"><label>Código de transacción Redcompra
+        <input id="venta-codigo-transaccion">
+      </label></div>
+    </div>
+    <div id="venta-cuotas-wrap" style="display:none;">
+      <label>Cuotas</label>
+      <div id="venta-cuotas-filas"></div>
+      <button type="button" onclick="agregarFilaCuotaVenta()">+ Agregar cuota</button>
+    </div>
+    <button id="btn-venta" onclick="conCarga(this, guardarVenta)">Registrar venta</button>
+    <button onclick="limpiarFormularioVenta()">Cancelar</button>
+    <p class="error" id="venta-error"></p>
+  </fieldset>
+  <table id="tabla-ventas">
+    <thead><tr><th>Fecha</th><th>Cliente</th><th>Origen</th><th>Total</th><th>Medio de pago</th><th>Estado</th><th>Cuotas</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
   </div>
@@ -507,7 +554,7 @@ function cerrarSesion() {
 }
 
 function mostrarTabApp(nombre) {
-  ["cotizar", "catalogo", "proveedores", "materiales", "productos", "negocio"].forEach(tab => {
+  ["cotizar", "catalogo", "proveedores", "materiales", "productos", "ventas", "negocio"].forEach(tab => {
     document.getElementById("tab-" + tab).classList.toggle("activa", tab === nombre);
     document.getElementById("tab-boton-" + tab).classList.toggle("activo", tab === nombre);
   });
@@ -527,6 +574,7 @@ async function entrarAlPanel() {
     await cargarMateriales();
     await cargarProductos();
     await cargarEmpresa();
+    await cargarVentas();
   } catch (error) {
     document.getElementById("panel-error").textContent = "No se pudo cargar el catálogo: " + error.message;
   }
@@ -866,11 +914,14 @@ let materialEditandoId = null;
 async function cargarClientes() {
   clientes = await pedir("/clientes");
   renderClientes();
-  const selectCliente = document.getElementById("cot-cliente");
-  const seleccionActual = selectCliente.value;
-  selectCliente.innerHTML = '<option value="">Sin cliente</option>' +
-    clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join("");
-  selectCliente.value = seleccionActual;
+  ["cot-cliente", "venta-cliente"].forEach(id => {
+    const selectCliente = document.getElementById(id);
+    if (!selectCliente) return;
+    const seleccionActual = selectCliente.value;
+    selectCliente.innerHTML = '<option value="">Sin cliente</option>' +
+      clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join("");
+    selectCliente.value = seleccionActual;
+  });
 }
 
 function renderClientes() {
@@ -1185,8 +1236,11 @@ async function guardar() {
   }
 }
 
+let cotizaciones_ = []; // cache de la última carga, para poder buscar por id al vender
+
 async function cargarHistorial() {
   const cotizaciones = await pedir("/cotizaciones");
+  cotizaciones_ = cotizaciones;
   const cuerpo = document.querySelector("#tabla-historial tbody");
   cuerpo.innerHTML = cotizaciones.map(c => `
     <tr>
@@ -1202,8 +1256,9 @@ async function cargarHistorial() {
       </td>
       <td><button onclick="conCarga(this, () => descargarPdf('${c.id}'))">PDF</button></td>
       <td><button onclick="conCarga(this, () => enviarAStockClick('${c.id}'))">Enviar a stock</button></td>
+      <td><button onclick="venderCotizacionClick('${c.id}')">Vender</button></td>
     </tr>
-  `).join("") || "<tr><td colspan='8'>Todavía no hay cotizaciones.</td></tr>";
+  `).join("") || "<tr><td colspan='9'>Todavía no hay cotizaciones.</td></tr>";
 }
 
 async function enviarAStockClick(cotizacionId) {
@@ -1560,6 +1615,7 @@ function renderProductos() {
       <td>${p.estado === "vendido" ? "Vendido" : "En stock"}</td>
       <td>${p.cotizacion_origen_codigo ? "Cotización " + p.cotizacion_origen_codigo : "Manual"}</td>
       <td>
+        ${p.estado === "en_stock" && p.stock > 0 ? `<button onclick="venderProductoClick('${p.id}')">Vender</button>` : ""}
         <button onclick="editarProducto('${p.id}')">Editar</button>
         <button onclick="conCarga(this, () => eliminarProductoClick('${p.id}'))">Eliminar</button>
       </td>
@@ -1686,6 +1742,181 @@ async function quitarLogoClick() {
     await cargarEmpresa();
   } catch (error) {
     document.getElementById("negocio-error").textContent = error.message;
+  }
+}
+
+// ---- Ventas ----
+
+let ventas_ = []; // cache de la última carga
+let contadorFilaCuotaVenta = 0;
+
+async function cargarVentas() {
+  ventas_ = await pedir("/ventas");
+  renderVentas();
+  await cargarResumenCobros();
+}
+
+async function cargarResumenCobros() {
+  try {
+    const resumen = await pedir("/ventas/resumen-cobros");
+    const div = document.getElementById("ventas-resumen-cobros");
+    if (resumen.pendiente_total <= 0) {
+      div.innerHTML = "<strong>Sin cuentas por cobrar pendientes.</strong>";
+    } else {
+      div.innerHTML = `<strong>Por cobrar: $${resumen.pendiente_total}</strong>` +
+        (resumen.cuotas_vencidas > 0
+          ? ` — <span style="color:#b00020;">${resumen.cuotas_vencidas} cuota(s) vencida(s) sin pagar</span>`
+          : "");
+    }
+  } catch (error) {
+    // silencioso: el resumen es un plus, no bloquea el resto de la pestaña
+  }
+}
+
+function renderVentas() {
+  const cuerpo = document.querySelector("#tabla-ventas tbody");
+  cuerpo.innerHTML = ventas_.map(v => {
+    const origen = v.producto_nombre
+      ? "Producto — " + v.producto_nombre
+      : (v.cotizacion_codigo ? "Cotización " + v.cotizacion_codigo : (v.descripcion || "—"));
+    const hoy = new Date().toISOString().slice(0, 10);
+    const filasCuotas = v.cuotas.map(c => `
+      <div style="${!c.pagada && c.fecha_vencimiento && c.fecha_vencimiento < hoy ? 'color:#b00020;' : ''}">
+        Cuota ${c.numero}: $${c.monto}${c.fecha_vencimiento ? " — vence " + c.fecha_vencimiento : ""}
+        ${c.pagada
+          ? " ✓ pagada"
+          : `<button onclick="conCarga(this, () => marcarCuotaClick('${v.id}', '${c.id}', true))">Marcar pagada</button>`}
+      </div>
+    `).join("");
+    return `
+    <tr>
+      <td>${new Date(v.fecha).toLocaleString("es-CL")}</td>
+      <td>${v.cliente_nombre || "—"}</td>
+      <td>${origen}</td>
+      <td>$${v.total}</td>
+      <td>${v.medio_pago}${v.codigo_transaccion ? " (" + v.codigo_transaccion + ")" : ""}</td>
+      <td>${v.estado_pago === "pagada" ? "Pagada" : "Pendiente — $" + v.monto_pendiente + " por cobrar"}</td>
+      <td>${filasCuotas || "—"}</td>
+      <td><button onclick="conCarga(this, () => eliminarVentaClick('${v.id}'))">Eliminar</button></td>
+    </tr>
+  `;
+  }).join("") || "<tr><td colspan='8'>Todavía no hay ventas registradas.</td></tr>";
+}
+
+function cambiarModoPagoVenta() {
+  const esRedcompra = document.getElementById("venta-medio-pago").value === "redcompra";
+  document.getElementById("venta-redcompra-wrap").style.display = esRedcompra ? "block" : "none";
+  document.getElementById("venta-cuotas-wrap").style.display = esRedcompra ? "none" : "block";
+}
+
+function agregarFilaCuotaVenta(monto, fechaVencimiento) {
+  const id = "venta-cuota-fila-" + (contadorFilaCuotaVenta++);
+  const numero = document.querySelectorAll(".fila-cuota-venta").length + 1;
+  const div = document.createElement("div");
+  div.className = "fila-item fila-cuota-venta";
+  div.id = id;
+  div.innerHTML = `
+    <div><label>Cuota ${numero} — monto (CLP)
+      <input type="number" step="any" class="cuota-venta-monto" value="${monto != null ? monto : ""}">
+    </label></div>
+    <div><label>Vence
+      <input type="date" class="cuota-venta-fecha" value="${fechaVencimiento || ""}">
+    </label></div>
+    <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
+  `;
+  document.getElementById("venta-cuotas-filas").appendChild(div);
+}
+
+function leerCuotasVenta() {
+  return Array.from(document.querySelectorAll(".fila-cuota-venta")).map((fila, indice) => ({
+    numero: indice + 1,
+    monto: parseFloat(fila.querySelector(".cuota-venta-monto").value) || 0,
+    fecha_vencimiento: fila.querySelector(".cuota-venta-fecha").value || null,
+  }));
+}
+
+function limpiarFormularioVenta() {
+  document.getElementById("venta-cliente").value = "";
+  document.getElementById("venta-total").value = "";
+  document.getElementById("venta-descripcion").value = "";
+  document.getElementById("venta-producto-id").value = "";
+  document.getElementById("venta-cotizacion-id").value = "";
+  document.getElementById("venta-medio-pago").value = "redcompra";
+  document.getElementById("venta-codigo-transaccion").value = "";
+  document.getElementById("venta-cuotas-filas").innerHTML = "";
+  document.getElementById("venta-origen-nota").style.display = "none";
+  cambiarModoPagoVenta();
+  document.getElementById("venta-error").textContent = "";
+}
+
+function venderProductoClick(id) {
+  const p = productos_.find(x => x.id === id);
+  if (!p) return;
+  limpiarFormularioVenta();
+  document.getElementById("venta-producto-id").value = p.id;
+  document.getElementById("venta-total").value = p.precio_venta != null ? p.precio_venta : "";
+  document.getElementById("venta-descripcion").value = p.nombre;
+  const nota = document.getElementById("venta-origen-nota");
+  nota.textContent = "Vendiendo el producto: " + p.nombre + (p.codigo ? " (" + p.codigo + ")" : "");
+  nota.style.display = "block";
+  mostrarTabApp("ventas");
+  document.getElementById("venta-cliente").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function venderCotizacionClick(id) {
+  const c = cotizaciones_.find(x => x.id === id);
+  if (!c) return;
+  limpiarFormularioVenta();
+  document.getElementById("venta-cotizacion-id").value = c.id;
+  document.getElementById("venta-total").value = c.total;
+  document.getElementById("venta-descripcion").value = c.descripcion || c.codigo;
+  document.getElementById("venta-cliente").value = c.cliente_id || "";
+  const nota = document.getElementById("venta-origen-nota");
+  nota.textContent = "Vendiendo la cotización: " + c.codigo;
+  nota.style.display = "block";
+  mostrarTabApp("ventas");
+  document.getElementById("venta-cliente").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+async function guardarVenta() {
+  document.getElementById("venta-error").textContent = "";
+  const medioPago = document.getElementById("venta-medio-pago").value;
+  const cuerpo = {
+    cliente_id: document.getElementById("venta-cliente").value || null,
+    producto_id: document.getElementById("venta-producto-id").value || null,
+    cotizacion_id: document.getElementById("venta-cotizacion-id").value || null,
+    descripcion: document.getElementById("venta-descripcion").value || null,
+    total: parseFloat(document.getElementById("venta-total").value) || 0,
+    medio_pago: medioPago,
+    codigo_transaccion: medioPago === "redcompra" ? (document.getElementById("venta-codigo-transaccion").value || null) : null,
+    cuotas: medioPago === "redcompra" ? [] : leerCuotasVenta(),
+  };
+  try {
+    await pedir("/ventas", { method: "POST", body: JSON.stringify(cuerpo) });
+    limpiarFormularioVenta();
+    await cargarVentas();
+    await cargarProductos(); // el stock del producto vendido puede haber cambiado
+  } catch (error) {
+    document.getElementById("venta-error").textContent = error.message;
+  }
+}
+
+async function marcarCuotaClick(ventaId, cuotaId, pagada) {
+  try {
+    await pedir("/ventas/" + ventaId + "/cuotas/" + cuotaId, { method: "PATCH", body: JSON.stringify({ pagada }) });
+    await cargarVentas();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+async function eliminarVentaClick(id) {
+  if (!confirm("¿Eliminar esta venta? No repone el stock del producto automáticamente — si corresponde, ajústalo a mano en Productos.")) return;
+  try {
+    await pedir("/ventas/" + id, { method: "DELETE" });
+    await cargarVentas();
+  } catch (error) {
+    alert(error.message);
   }
 }
 

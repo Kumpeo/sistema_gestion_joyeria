@@ -21,6 +21,7 @@ from empresa.rutas import router as router_empresa
 from materiales.rutas import router as router_materiales
 from productos.rutas import router as router_productos
 from proveedores.rutas import router as router_proveedores
+from ventas.rutas import router as router_ventas
 
 app = FastAPI(title="Sistema Cotizador de Joyas")
 app.include_router(router_auth)
@@ -31,6 +32,7 @@ app.include_router(router_empresa)
 app.include_router(router_proveedores)
 app.include_router(router_materiales)
 app.include_router(router_productos)
+app.include_router(router_ventas)
 app.mount("/app", StaticFiles(directory="static", html=True), name="static")
 
 

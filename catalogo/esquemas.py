@@ -181,6 +181,7 @@ class CotizacionResumenOut(BaseModel):
     codigo: str
     descripcion: str
     total: float
+    cliente_id: str | None = None
     cliente_nombre: str | None = None
     tiene_imagen: bool = False
 class MetalIn(BaseModel):
