@@ -1,0 +1,39 @@
+name: Mantenimiento de la base de datos
+# 1) Mantiene activo el proyecto Supabase gratuito (se pausa tras ~1 semana sin actividad).
+# 2) Hace un respaldo semanal cifrado (el plan gratuito de Supabase NO incluye respaldos).
+# Secretos necesarios (Settings > Secrets and variables > Actions):
+#   DATABASE_URL        cadena de conexión de Supabase (en Supabase: Connect > Session pooler; GitHub no tiene IPv6)
+#   BACKUP_PASSPHRASE   contraseña larga para cifrar los respaldos (guárdala también en tu gestor de claves)
+on:
+  schedule:
+    - cron: "17 9 */3 * *"     # cada 3 días: mantener activo
+    - cron: "41 6 * * 0"       # domingos: respaldo
+  workflow_dispatch:
+jobs:
+  mantener-activo:
+    if: github.event.schedule == '17 9 */3 * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - run: psql "${{ secrets.DATABASE_URL }}" -c "select 1 as vivo"
+  respaldo:
+    if: github.event.schedule == '41 6 * * 0' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Instalar cliente PostgreSQL 17 (debe ser igual o mayor al de Supabase)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update && sudo apt-get install -y postgresql-client-17
+      - name: Respaldar y cifrar
+        run: |
+          pg_dump "${{ secrets.DATABASE_URL }}" --no-owner --format=custom -f respaldo.dump
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in respaldo.dump -out "respaldo-$(date +%F).dump.enc" -pass env:BACKUP_PASSPHRASE
+          rm respaldo.dump
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-cifrado
+          path: respaldo-*.dump.enc
+          retention-days: 60
