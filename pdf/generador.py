@@ -8,6 +8,7 @@ pieza "lego" independiente y fácil de probar por separado.
 """
 
 import io
+from xml.sax.saxutils import escape as _esc
 from datetime import datetime
 
 from PIL import Image as ImagenPIL
@@ -65,21 +66,21 @@ def generar_pdf_cotizacion(datos: dict) -> bytes:
     estilos = getSampleStyleSheet()
     elementos = []
 
-    elementos.append(Paragraph(datos["empresa_nombre"], estilos["Title"]))
+    elementos.append(Paragraph(_esc(datos["empresa_nombre"]), estilos["Title"]))
     elementos.append(
         Paragraph(
-            f"Cotización {datos.get('codigo') or ('#' + datos['id'][:8])} — {_formatear_fecha(datos['fecha'])}",
+            _esc(f"Cotización {datos.get('codigo') or ('#' + datos['id'][:8])} — {_formatear_fecha(datos['fecha'])}"),
             estilos["Normal"],
         )
     )
     if datos.get("cliente_nombre"):
-        elementos.append(Paragraph(f"Cliente: {datos['cliente_nombre']}", estilos["Normal"]))
+        elementos.append(Paragraph(_esc(f"Cliente: {datos['cliente_nombre']}"), estilos["Normal"]))
     elementos.append(Spacer(1, 0.6 * cm))
 
     titulo_pieza = datos.get("tipo_joya_nombre") or "Cotización"
-    elementos.append(Paragraph(titulo_pieza, estilos["Heading2"]))
+    elementos.append(Paragraph(_esc(titulo_pieza), estilos["Heading2"]))
     if datos.get("descripcion"):
-        elementos.append(Paragraph(datos["descripcion"], estilos["Normal"]))
+        elementos.append(Paragraph(_esc(datos["descripcion"]), estilos["Normal"]))
     elementos.append(Spacer(1, 0.4 * cm))
 
     if datos.get("imagen_bytes"):
@@ -100,11 +101,11 @@ def generar_pdf_cotizacion(datos: dict) -> bytes:
         detalle = f"{metal['metal_nombre']} — {metal['gramos']} g"
         if dimensiones:
             detalle += f" ({dimensiones})"
-        filas_detalle.append(["Metal", Paragraph(detalle, estilo_celda), _formatear_monto(metal["costo"])])
+        filas_detalle.append(["Metal", Paragraph(_esc(detalle), estilo_celda), _formatear_monto(metal["costo"])])
     for piedra in datos.get("piedras", []):
-        filas_detalle.append(["Piedra", Paragraph(piedra["descripcion"], estilo_celda), _formatear_monto(piedra["costo"])])
+        filas_detalle.append(["Piedra", Paragraph(_esc(piedra["descripcion"]), estilo_celda), _formatear_monto(piedra["costo"])])
     for cadena in datos.get("cadenas", []):
-        filas_detalle.append(["Cadena", Paragraph(cadena["descripcion"], estilo_celda), _formatear_monto(cadena["costo"])])
+        filas_detalle.append(["Cadena", Paragraph(_esc(cadena["descripcion"]), estilo_celda), _formatear_monto(cadena["costo"])])
 
     if len(filas_detalle) > 1:
         tabla_detalle = Table(filas_detalle, colWidths=[2.5 * cm, 9 * cm, 3.5 * cm])

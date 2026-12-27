@@ -103,6 +103,22 @@ def obtener_usuario_por_email(email: str) -> dict | None:
         return dict(fila) if fila else None
 
 
+def obtener_usuario_por_id(usuario_id: str) -> dict | None:
+    """Usuario por id, con el estado activo de su empresa (para validar tokens)."""
+    engine = obtener_engine()
+    with engine.connect() as conexion:
+        fila = conexion.execute(
+            text(
+                "select u.id, u.empresa_id, u.nombre, u.email, u.password_hash, u.rol, "
+                "e.activo as empresa_activa "
+                "from usuarios u join empresas e on e.id = u.empresa_id "
+                "where u.id = :usuario_id"
+            ),
+            {"usuario_id": usuario_id},
+        ).mappings().first()
+        return dict(fila) if fila else None
+
+
 # ============================================================
 # Admin central: cuenta separada de las empresas, crea y administra
 # las cuentas de cada artesano (empresa).
@@ -1623,3 +1639,17 @@ def descontar_stock_producto(empresa_id: str, producto_id: str, cantidad: int = 
             {"empresa_id": empresa_id, "producto_id": producto_id, "cantidad": cantidad},
         ).mappings().first()
         return dict(fila) if fila else None
+
+
+def reponer_stock_producto(empresa_id: str, producto_id: str, cantidad: int = 1) -> None:
+    """Deshace un descuento de stock (si la venta no pudo guardarse)."""
+    engine = obtener_engine()
+    with engine.begin() as conexion:
+        conexion.execute(
+            text(
+                "update productos set stock = stock + :cantidad, "
+                "estado = case when estado = 'vendido' then 'en_stock' else estado end "
+                "where empresa_id = :empresa_id and id = :producto_id"
+            ),
+            {"empresa_id": empresa_id, "producto_id": producto_id, "cantidad": cantidad},
+        )

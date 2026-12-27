@@ -1,0 +1,19 @@
+name: Pruebas y auditoría
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt pytest httpx pip-audit
+      - run: python -m pytest -q
+      - name: Auditoría de dependencias
+        run: pip-audit -r requirements.txt --disable-pip --no-deps || true

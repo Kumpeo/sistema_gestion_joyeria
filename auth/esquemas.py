@@ -15,6 +15,11 @@ class OlvidoPasswordIn(BaseModel):
     email: EmailStr
 
 
+class RestablecerPasswordIn(BaseModel):
+    token: str
+    password_nueva: str
+
+
 class MensajeOut(BaseModel):
     mensaje: str
 

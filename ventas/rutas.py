@@ -20,10 +20,11 @@ como pagada por separado — así se puede avisar cuáles están vencidas.
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from auth.esquemas import UsuarioActual
-from auth.rutas import obtener_usuario_desde_token
+from auth.rutas import exigir_admin, obtener_usuario_desde_token
 from base_datos.conexion import (
     crear_venta,
     descontar_stock_producto,
+    reponer_stock_producto,
     eliminar_venta,
     listar_ventas,
     marcar_cuota_venta,
@@ -75,28 +76,32 @@ def registrar_venta(
 
     estado_pago = "pagada" if datos.medio_pago == "redcompra" else "pendiente"
 
-    venta = crear_venta(
-        empresa_id=usuario.empresa_id,
-        cliente_id=datos.cliente_id,
-        producto_id=datos.producto_id,
-        cotizacion_id=datos.cotizacion_id,
-        descripcion=datos.descripcion,
-        total=datos.total,
-        medio_pago=datos.medio_pago,
-        estado_pago=estado_pago,
-        codigo_transaccion=datos.codigo_transaccion,
-        cuotas=[c.model_dump() for c in datos.cuotas],
-    )
-
+    # Primero se reserva el stock (atómico): si dos ventas chocan, solo una gana.
+    # Si después no se puede guardar la venta, se devuelve el stock.
     if datos.producto_id:
-        # Ya se validó arriba que había stock; si por una carrera entre dos
-        # pestañas ya no queda, se avisa en vez de dejar el stock en negativo.
-        actualizado = descontar_stock_producto(usuario.empresa_id, datos.producto_id, cantidad=1)
-        if not actualizado:
+        if not descontar_stock_producto(usuario.empresa_id, datos.producto_id, cantidad=1):
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 "El stock de ese producto cambió justo ahora y ya no queda disponible.",
             )
+
+    try:
+        venta = crear_venta(
+            empresa_id=usuario.empresa_id,
+            cliente_id=datos.cliente_id,
+            producto_id=datos.producto_id,
+            cotizacion_id=datos.cotizacion_id,
+            descripcion=datos.descripcion,
+            total=datos.total,
+            medio_pago=datos.medio_pago,
+            estado_pago=estado_pago,
+            codigo_transaccion=datos.codigo_transaccion,
+            cuotas=[c.model_dump() for c in datos.cuotas],
+        )
+    except Exception:
+        if datos.producto_id:
+            reponer_stock_producto(usuario.empresa_id, datos.producto_id, cantidad=1)
+        raise
 
     return venta
 
@@ -119,7 +124,7 @@ def marcar_cuota(
 @router.delete("/{venta_id}", status_code=status.HTTP_204_NO_CONTENT)
 def eliminar_venta_existente(
     venta_id: str,
-    usuario: UsuarioActual = Depends(obtener_usuario_desde_token),
+    usuario: UsuarioActual = Depends(exigir_admin),
 ):
     """
     Borra el registro de la venta (y sus cuotas). No repone el stock del

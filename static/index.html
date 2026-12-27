@@ -67,13 +67,22 @@
   <fieldset id="panel-recuperar" style="display:none;">
     <legend>Recuperar contraseña</legend>
     <p style="font-size:0.85rem; color:#666; margin-top:0;">
-      Te mandamos una contraseña nueva por correo. Solo funciona para cuentas de empresa
-      (artesano) — el admin central no se recupera por acá.
+      Te mandamos por correo un enlace para crear una contraseña nueva (vence en 30 minutos).
+      Solo funciona para cuentas de empresa (artesano) — el admin central no se recupera por acá.
     </p>
     <label>Email <input type="email" id="recuperar-email"></label>
-    <button onclick="conCarga(this, recuperarPassword)">Enviar contraseña nueva</button>
+    <button onclick="conCarga(this, recuperarPassword)">Enviar enlace</button>
     <button class="link-secundario" onclick="mostrarRecuperar(false)">Cancelar</button>
     <p id="recuperar-mensaje" style="font-size:0.9rem;"></p>
+  </fieldset>
+
+  <fieldset id="panel-reset" style="display:none;">
+    <legend>Crear contraseña nueva</legend>
+    <label>Contraseña nueva (mínimo 10 caracteres)
+      <input type="password" id="reset-password" autocomplete="new-password" minlength="10">
+    </label>
+    <button onclick="conCarga(this, restablecerPassword)">Guardar contraseña</button>
+    <p id="reset-mensaje" style="font-size:0.9rem;"></p>
   </fieldset>
 </section>
 
@@ -428,6 +437,13 @@
 </section>
 
 <script>
+// Escapa texto antes de insertarlo como HTML (evita XSS con datos de usuarios).
+function esc(valor) {
+  return String(valor ?? "").replace(/[&<>"']/g, c => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
 const API = ""; // mismo origen
 
 let token = localStorage.getItem("token") || null;
@@ -545,6 +561,26 @@ async function recuperarPassword() {
   }
 }
 
+let tokenReset = null;
+
+async function restablecerPassword() {
+  const p = document.getElementById("reset-mensaje");
+  p.textContent = "";
+  const password_nueva = document.getElementById("reset-password").value;
+  try {
+    const datos = await pedir("/auth/restablecer-password", {
+      method: "POST",
+      body: JSON.stringify({ token: tokenReset, password_nueva }),
+    });
+    document.getElementById("reset-password").value = "";
+    tokenReset = null;
+    p.textContent = datos.mensaje;
+    document.getElementById("panel-reset").style.display = "none";
+  } catch (error) {
+    p.textContent = error.message;
+  }
+}
+
 function cerrarSesion() {
   token = null;
   modoSesion = null;
@@ -594,20 +630,20 @@ async function cargarArtesanos() {
   const cuerpo = document.querySelector("#tabla-artesanos tbody");
   cuerpo.innerHTML = artesanos.map(a => `
     <tr>
-      <td>${a.nombre}${a.rut ? " (" + a.rut + ")" : ""}</td>
-      <td>${a.nombre_admin || "—"}</td>
-      <td>${a.email_admin || "—"}</td>
+      <td>${esc(a.nombre)}${esc(a.rut ? " (" + a.rut + ")" : "")}</td>
+      <td>${esc(a.nombre_admin || "—")}</td>
+      <td>${esc(a.email_admin || "—")}</td>
       <td class="${a.activo ? 'estado-activo' : 'estado-inactivo'}">${a.activo ? "Activo" : "Desactivado"}</td>
       <td>
-        <button onclick="editarArtesano('${a.id}')">Editar negocio</button>
+        <button onclick="editarArtesano('${esc(a.id)}')">Editar negocio</button>
         <button onclick="conCarga(this, () => cambiarEstado('${a.id}', ${!a.activo}))">${a.activo ? "Desactivar" : "Activar"}</button>
-        <button onclick="conCarga(this, () => restablecerPassword('${a.id}'))">Restablecer contraseña</button>
+        <button onclick="conCarga(this, () => restablecerPassword('${esc(a.id)}'))">Restablecer contraseña</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='5'>Todavía no hay artesanos.</td></tr>";
 
   const select = document.getElementById("admin-select-empresa");
-  select.innerHTML = artesanos.map(a => `<option value="${a.id}">${a.nombre}</option>`).join("")
+  select.innerHTML = artesanos.map(a => `<option value="${esc(a.id)}">${esc(a.nombre)}</option>`).join("")
     || "<option value=''>No hay empresas todavía</option>";
 }
 
@@ -645,8 +681,8 @@ function mostrarCredencialNueva(emailAdmin, password, esNueva) {
     <div class="credencial-nueva">
       <strong>${esNueva ? "Cuenta creada" : "Contraseña restablecida"}.</strong>
       Copiá esto ahora — no se vuelve a mostrar:<br>
-      Email: <code>${emailAdmin}</code><br>
-      Contraseña: <code>${password}</code>
+      Email: <code>${esc(emailAdmin)}</code><br>
+      Contraseña: <code>${esc(password)}</code>
     </div>
   `;
 }
@@ -716,21 +752,21 @@ async function verEmpresaSoloLectura() {
   try {
     const vista = await pedir("/admin-central/artesanos/" + id + "/vista");
     div.innerHTML = `
-      <h2>${vista.nombre_empresa} — vista de solo lectura</h2>
-      <h3 style="font-size:1rem;">Clientes (${vista.clientes.length})</h3>
+      <h2>${esc(vista.nombre_empresa)} — vista de solo lectura</h2>
+      <h3 style="font-size:1rem;">Clientes (${esc(vista.clientes.length)})</h3>
       <table>
         <thead><tr><th>Nombre</th><th>Teléfono</th><th>Email</th></tr></thead>
-        <tbody>${vista.clientes.map(cl => `<tr><td>${cl.nombre}</td><td>${cl.telefono || "—"}</td><td>${cl.email || "—"}</td></tr>`).join("") || "<tr><td colspan='3'>Sin clientes.</td></tr>"}</tbody>
+        <tbody>${vista.clientes.map(cl => `<tr><td>${esc(cl.nombre)}</td><td>${esc(cl.telefono || "—")}</td><td>${esc(cl.email || "—")}</td></tr>`).join("") || "<tr><td colspan='3'>Sin clientes.</td></tr>"}</tbody>
       </table>
-      <h3 style="font-size:1rem;">Cotizaciones (${vista.cotizaciones.length})</h3>
+      <h3 style="font-size:1rem;">Cotizaciones (${esc(vista.cotizaciones.length)})</h3>
       <table>
         <thead><tr><th>Código</th><th>Fecha</th><th>Cliente</th><th>Total</th></tr></thead>
-        <tbody>${vista.cotizaciones.map(co => `<tr><td>${co.codigo || "—"}</td><td>${new Date(co.fecha).toLocaleDateString()}</td><td>${co.cliente_nombre || "—"}</td><td>$${co.total}</td></tr>`).join("") || "<tr><td colspan='4'>Sin cotizaciones.</td></tr>"}</tbody>
+        <tbody>${vista.cotizaciones.map(co => `<tr><td>${esc(co.codigo || "—")}</td><td>${esc(new Date(co.fecha).toLocaleDateString())}</td><td>${esc(co.cliente_nombre || "—")}</td><td>$${esc(co.total)}</td></tr>`).join("") || "<tr><td colspan='4'>Sin cotizaciones.</td></tr>"}</tbody>
       </table>
       <h3 style="font-size:1rem;">Catálogo</h3>
       <p style="font-size:0.85rem; color:#666;">
-        ${vista.metales.length} metales, ${vista.tipos_joya.length} tipos de joya,
-        ${vista.impuestos.length} impuestos, ${vista.forma_pago.length} cuotas de forma de pago.
+        ${esc(vista.metales.length)} metales, ${esc(vista.tipos_joya.length)} tipos de joya,
+        ${esc(vista.impuestos.length)} impuestos, ${esc(vista.forma_pago.length)} cuotas de forma de pago.
       </p>
     `;
   } catch (error) {
@@ -749,18 +785,18 @@ async function cargarCatalogo() {
   catalogo = { tiposJoya, metales, impuestos, formaPago, formulas };
 
   const selectTipo = document.getElementById("cot-tipo-joya");
-  selectTipo.innerHTML = tiposJoya.map(t => `<option value="${t.id}">${t.nombre}</option>`).join("");
+  selectTipo.innerHTML = tiposJoya.map(t => `<option value="${esc(t.id)}">${esc(t.nombre)}</option>`).join("");
 
   const divImpuestos = document.getElementById("cot-impuestos");
   divImpuestos.innerHTML = "<label>Impuestos a incluir</label>" + impuestos.map(i => `
     <label style="display:flex; align-items:center; gap:0.4rem;">
       <input type="checkbox" data-impuesto-id="${i.id}" ${i.activo_por_defecto ? "checked" : ""} style="width:auto;">
-      ${i.nombre} (${i.porcentaje}%)
+      ${esc(i.nombre)} (${esc(i.porcentaje)}%)
     </label>
   `).join("");
 
   const selectFormula = document.getElementById("tj-formula");
-  selectFormula.innerHTML = formulas.map(f => `<option value="${f.clave}">${f.etiqueta}</option>`).join("");
+  selectFormula.innerHTML = formulas.map(f => `<option value="${esc(f.clave)}">${esc(f.etiqueta)}</option>`).join("");
 
   cambioTipoJoya();
   renderCatalogoAdmin();
@@ -799,7 +835,7 @@ function agregarFilaMetal() {
   div.id = id;
   div.innerHTML = `
     <div><label>Metal
-      <select class="metal-fila-select">${catalogo.metales.map(m => `<option value="${m.id}">${m.nombre} — $${m.precio_por_gramo}/g</option>`).join("")}</select>
+      <select class="metal-fila-select">${catalogo.metales.map(m => `<option value="${esc(m.id)}">${esc(m.nombre)} — $${esc(m.precio_por_gramo)}/g</option>`).join("")}</select>
     </label></div>
     <div><label>Cómo ingresar el peso
       <select class="metal-fila-modo" onchange="cambiarModoFilaMetal(this)">
@@ -811,7 +847,7 @@ function agregarFilaMetal() {
     <div class="metal-fila-gramos-wrap" style="display:none;">
       <label>Peso (g) <input type="number" step="any" class="metal-fila-gramos" placeholder="ej. 5.2"></label>
     </div>
-    <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
+    <button type="button" class="quitar-fila" onclick="document.getElementById('${esc(id)}').remove()">Quitar</button>
   `;
   document.getElementById("cot-metales-filas").appendChild(div);
 }
@@ -831,7 +867,7 @@ function agregarFilaPiedra() {
   div.innerHTML = `
     <div><label>Descripción <input class="piedra-descripcion" placeholder="ej. Diamante 0.5 ct"></label></div>
     <div><label>Costo (CLP) <input type="number" class="piedra-costo" value="0"></label></div>
-    <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
+    <button type="button" class="quitar-fila" onclick="document.getElementById('${esc(id)}').remove()">Quitar</button>
   `;
   document.getElementById("cot-piedras-filas").appendChild(div);
 }
@@ -844,7 +880,7 @@ function agregarFilaCadena() {
   div.innerHTML = `
     <div><label>Descripción <input class="cadena-descripcion" placeholder="ej. Cadena veneciana 45cm"></label></div>
     <div><label>Costo (CLP) <input type="number" class="cadena-costo" value="0"></label></div>
-    <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
+    <button type="button" class="quitar-fila" onclick="document.getElementById('${esc(id)}').remove()">Quitar</button>
   `;
   document.getElementById("cot-cadenas-filas").appendChild(div);
 }
@@ -919,7 +955,7 @@ async function cargarClientes() {
     if (!selectCliente) return;
     const seleccionActual = selectCliente.value;
     selectCliente.innerHTML = '<option value="">Sin cliente</option>' +
-      clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join("");
+      clientes.map(c => `<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join("");
     selectCliente.value = seleccionActual;
   });
 }
@@ -928,12 +964,12 @@ function renderClientes() {
   const cuerpo = document.querySelector("#tabla-clientes tbody");
   cuerpo.innerHTML = clientes.map(c => `
     <tr>
-      <td>${c.nombre}</td>
-      <td>${c.telefono || ""}</td>
-      <td>${c.email || ""}</td>
+      <td>${esc(c.nombre)}</td>
+      <td>${esc(c.telefono || "")}</td>
+      <td>${esc(c.email || "")}</td>
       <td>
-        <button onclick="editarCliente('${c.id}')">Editar</button>
-        <button onclick="conCarga(this, () => eliminarClienteClick('${c.id}'))">Eliminar</button>
+        <button onclick="editarCliente('${esc(c.id)}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarClienteClick('${esc(c.id)}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='4'>Todavía no hay clientes.</td></tr>";
@@ -1006,7 +1042,7 @@ async function cargarProveedores() {
   const selectProveedor = document.getElementById("mat-proveedor");
   const seleccionActual = selectProveedor.value;
   selectProveedor.innerHTML = '<option value="">Sin proveedor</option>' +
-    proveedores.map(p => `<option value="${p.id}">${p.nombre}</option>`).join("");
+    proveedores.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join("");
   selectProveedor.value = seleccionActual;
 }
 
@@ -1014,13 +1050,13 @@ function renderProveedores() {
   const cuerpo = document.querySelector("#tabla-proveedores tbody");
   cuerpo.innerHTML = proveedores.map(p => `
     <tr>
-      <td>${p.nombre}</td>
-      <td>${p.rut || ""}</td>
-      <td>${p.telefono || ""}</td>
-      <td>${p.email || ""}</td>
+      <td>${esc(p.nombre)}</td>
+      <td>${esc(p.rut || "")}</td>
+      <td>${esc(p.telefono || "")}</td>
+      <td>${esc(p.email || "")}</td>
       <td>
-        <button onclick="editarProveedor('${p.id}')">Editar</button>
-        <button onclick="conCarga(this, () => eliminarProveedorClick('${p.id}'))">Eliminar</button>
+        <button onclick="editarProveedor('${esc(p.id)}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarProveedorClick('${esc(p.id)}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='5'>Todavía no hay proveedores.</td></tr>";
@@ -1104,13 +1140,13 @@ function renderMateriales() {
   const cuerpo = document.querySelector("#tabla-materiales tbody");
   cuerpo.innerHTML = materiales.map(m => `
     <tr>
-      <td>${m.nombre}</td>
-      <td>${m.unidad_medida || ""}</td>
-      <td>${m.costo_unitario != null ? m.costo_unitario : ""}</td>
-      <td>${nombreProveedor(m.proveedor_id)}</td>
+      <td>${esc(m.nombre)}</td>
+      <td>${esc(m.unidad_medida || "")}</td>
+      <td>${esc(m.costo_unitario != null ? m.costo_unitario : "")}</td>
+      <td>${esc(nombreProveedor(m.proveedor_id))}</td>
       <td>
-        <button onclick="editarMaterial('${m.id}')">Editar</button>
-        <button onclick="conCarga(this, () => eliminarMaterialClick('${m.id}'))">Eliminar</button>
+        <button onclick="editarMaterial('${esc(m.id)}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarMaterialClick('${esc(m.id)}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='5'>Todavía no hay materiales.</td></tr>";
@@ -1186,19 +1222,19 @@ function mostrarResultado(r) {
   const filasPiedras = r.piedras.map(p => `<tr><td>Piedra — ${p.descripcion}</td><td>$${p.costo}</td></tr>`).join("");
   const filasCadenas = r.cadenas.map(cad => `<tr><td>Cadena — ${cad.descripcion}</td><td>$${cad.costo}</td></tr>`).join("");
   div.innerHTML = `
-    <div>${r.tipo_joya_nombre}</div>
+    <div>${esc(r.tipo_joya_nombre)}</div>
     <table>
-      ${filasMetales}
-      ${filasPiedras}
-      ${filasCadenas}
-      <tr><td>Mano de obra</td><td>$${r.mano_obra}</td></tr>
-      <tr><td>Total sin margen</td><td>$${r.costo_total_antes_margen}</td></tr>
-      <tr><td>Total sin IVA (con margen ${document.getElementById("cot-margen").value || 0}%)</td><td>$${r.precio_con_margen}</td></tr>
-      ${r.impuestos_aplicados.filter(i => i.incluir).map(i => `<tr><td>${i.nombre} (${i.porcentaje}%)</td><td>incluido</td></tr>`).join("")}
+      ${esc(filasMetales)}
+      ${esc(filasPiedras)}
+      ${esc(filasCadenas)}
+      <tr><td>Mano de obra</td><td>$${esc(r.mano_obra)}</td></tr>
+      <tr><td>Total sin margen</td><td>$${esc(r.costo_total_antes_margen)}</td></tr>
+      <tr><td>Total sin IVA (con margen ${esc(document.getElementById("cot-margen").value || 0)}%)</td><td>$${esc(r.precio_con_margen)}</td></tr>
+      ${r.impuestos_aplicados.filter(i => i.incluir).map(i => `<tr><td>${esc(i.nombre)} (${esc(i.porcentaje)}%)</td><td>incluido</td></tr>`).join("")}
     </table>
-    <div class="final">Total a pagar: $${r.precio_sugerido_final}</div>
+    <div class="final">Total a pagar: $${esc(r.precio_sugerido_final)}</div>
     <table>
-      ${r.forma_pago.map(c => `<tr><td>${c.nombre}</td><td>$${c.monto} (${c.porcentaje}%)</td></tr>`).join("")}
+      ${r.forma_pago.map(c => `<tr><td>${esc(c.nombre)}</td><td>$${esc(c.monto)} (${esc(c.porcentaje)}%)</td></tr>`).join("")}
     </table>
   `;
 }
@@ -1244,19 +1280,19 @@ async function cargarHistorial() {
   const cuerpo = document.querySelector("#tabla-historial tbody");
   cuerpo.innerHTML = cotizaciones.map(c => `
     <tr>
-      <td>${c.codigo}</td>
-      <td>${c.descripcion || "—"}</td>
-      <td>${new Date(c.fecha).toLocaleString("es-CL")}</td>
-      <td>${c.cliente_nombre || "—"}</td>
-      <td>$${c.total}</td>
+      <td>${esc(c.codigo)}</td>
+      <td>${esc(c.descripcion || "—")}</td>
+      <td>${esc(new Date(c.fecha).toLocaleString("es-CL"))}</td>
+      <td>${esc(c.cliente_nombre || "—")}</td>
+      <td>$${esc(c.total)}</td>
       <td>
         ${c.tiene_imagen
-          ? `<button onclick="conCarga(this, () => verImagenCotizacion('${c.id}'))">Ver foto</button>`
-          : `<input type="file" accept="image/*" onchange="subirImagenDesdeHistorial('${c.id}', this)">`}
+          ? `<button onclick="conCarga(this, () => verImagenCotizacion('${esc(c.id)}'))">Ver foto</button>`
+          : `<input type="file" accept="image/*" onchange="subirImagenDesdeHistorial('${esc(c.id)}', this)">`}
       </td>
-      <td><button onclick="conCarga(this, () => descargarPdf('${c.id}'))">PDF</button></td>
-      <td><button onclick="conCarga(this, () => enviarAStockClick('${c.id}'))">Enviar a stock</button></td>
-      <td><button onclick="venderCotizacionClick('${c.id}')">Vender</button></td>
+      <td><button onclick="conCarga(this, () => descargarPdf('${esc(c.id)}'))">PDF</button></td>
+      <td><button onclick="conCarga(this, () => enviarAStockClick('${esc(c.id)}'))">Enviar a stock</button></td>
+      <td><button onclick="venderCotizacionClick('${esc(c.id)}')">Vender</button></td>
     </tr>
   `).join("") || "<tr><td colspan='9'>Todavía no hay cotizaciones.</td></tr>";
 }
@@ -1340,12 +1376,12 @@ function renderMetales() {
   const cuerpo = document.querySelector("#tabla-metales tbody");
   cuerpo.innerHTML = catalogo.metales.map(m => `
     <tr>
-      <td>${m.nombre}</td>
-      <td>${m.densidad}</td>
-      <td>$${m.precio_por_gramo}</td>
+      <td>${esc(m.nombre)}</td>
+      <td>${esc(m.densidad)}</td>
+      <td>$${esc(m.precio_por_gramo)}</td>
       <td>
-        <button onclick="editarMetal('${m.id}')">Editar</button>
-        <button onclick="conCarga(this, () => eliminarMetalClick('${m.id}'))">Eliminar</button>
+        <button onclick="editarMetal('${esc(m.id)}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarMetalClick('${esc(m.id)}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='4'>Todavía no hay metales.</td></tr>";
@@ -1405,11 +1441,11 @@ function renderTiposJoya() {
   const cuerpo = document.querySelector("#tabla-tipos-joya tbody");
   cuerpo.innerHTML = catalogo.tiposJoya.map(t => `
     <tr>
-      <td>${t.nombre}</td>
-      <td>${(catalogo.formulas.find(f => f.clave === t.formula_clave) || {}).etiqueta || t.formula_clave}</td>
+      <td>${esc(t.nombre)}</td>
+      <td>${esc((catalogo.formulas.find(f => f.clave === t.formula_clave) || {}).etiqueta || t.formula_clave)}</td>
       <td>
-        <button onclick="editarTipoJoya('${t.id}')">Editar</button>
-        <button onclick="conCarga(this, () => eliminarTipoJoyaClick('${t.id}'))">Eliminar</button>
+        <button onclick="editarTipoJoya('${esc(t.id)}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarTipoJoyaClick('${esc(t.id)}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='3'>Todavía no hay tipos de joya.</td></tr>";
@@ -1467,12 +1503,12 @@ function renderImpuestosAdmin() {
   const cuerpo = document.querySelector("#tabla-impuestos-admin tbody");
   cuerpo.innerHTML = catalogo.impuestos.map(i => `
     <tr>
-      <td>${i.nombre}</td>
-      <td>${i.porcentaje}%</td>
+      <td>${esc(i.nombre)}</td>
+      <td>${esc(i.porcentaje)}%</td>
       <td>${i.activo_por_defecto ? "Sí" : "No"}</td>
       <td>
-        <button onclick="editarImpuesto('${i.id}')">Editar</button>
-        <button onclick="conCarga(this, () => eliminarImpuestoClick('${i.id}'))">Eliminar</button>
+        <button onclick="editarImpuesto('${esc(i.id)}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarImpuestoClick('${esc(i.id)}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='4'>Todavía no hay impuestos.</td></tr>";
@@ -1534,12 +1570,12 @@ function renderFormaPagoAdmin() {
   const cuerpo = document.querySelector("#tabla-forma-pago-admin tbody");
   cuerpo.innerHTML = catalogo.formaPago.map(c => `
     <tr>
-      <td>${c.nombre_cuota}</td>
-      <td>${c.porcentaje}%</td>
-      <td>${c.descripcion || ""}</td>
+      <td>${esc(c.nombre_cuota)}</td>
+      <td>${esc(c.porcentaje)}%</td>
+      <td>${esc(c.descripcion || "")}</td>
       <td>
-        <button onclick="editarCuota('${c.id}')">Editar</button>
-        <button onclick="conCarga(this, () => eliminarCuotaClick('${c.id}'))">Eliminar</button>
+        <button onclick="editarCuota('${esc(c.id)}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarCuotaClick('${esc(c.id)}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='4'>Todavía no hay cuotas configuradas.</td></tr>";
@@ -1607,17 +1643,17 @@ function renderProductos() {
   const cuerpo = document.querySelector("#tabla-productos tbody");
   cuerpo.innerHTML = productos_.map(p => `
     <tr>
-      <td>${p.nombre}</td>
-      <td>${p.codigo || "—"}</td>
-      <td>${p.costo != null ? "$" + p.costo : "—"}</td>
-      <td>${p.precio_venta != null ? "$" + p.precio_venta : "—"}</td>
-      <td>${p.stock}</td>
+      <td>${esc(p.nombre)}</td>
+      <td>${esc(p.codigo || "—")}</td>
+      <td>${esc(p.costo != null ? "$" + p.costo : "—")}</td>
+      <td>${esc(p.precio_venta != null ? "$" + p.precio_venta : "—")}</td>
+      <td>${esc(p.stock)}</td>
       <td>${p.estado === "vendido" ? "Vendido" : "En stock"}</td>
-      <td>${p.cotizacion_origen_codigo ? "Cotización " + p.cotizacion_origen_codigo : "Manual"}</td>
+      <td>${esc(p.cotizacion_origen_codigo ? "Cotización " + p.cotizacion_origen_codigo : "Manual")}</td>
       <td>
-        ${p.estado === "en_stock" && p.stock > 0 ? `<button onclick="venderProductoClick('${p.id}')">Vender</button>` : ""}
-        <button onclick="editarProducto('${p.id}')">Editar</button>
-        <button onclick="conCarga(this, () => eliminarProductoClick('${p.id}'))">Eliminar</button>
+        ${p.estado === "en_stock" && p.stock > 0 ? `<button onclick="venderProductoClick('${esc(p.id)}')">Vender</button>` : ""}
+        <button onclick="editarProducto('${esc(p.id)}')">Editar</button>
+        <button onclick="conCarga(this, () => eliminarProductoClick('${esc(p.id)}'))">Eliminar</button>
       </td>
     </tr>
   `).join("") || "<tr><td colspan='8'>Todavía no hay productos en stock.</td></tr>";
@@ -1712,7 +1748,7 @@ async function mostrarLogoActual(tieneLogo) {
     if (!respuesta.ok) throw new Error("no se pudo cargar");
     const blob = await respuesta.blob();
     const url = URL.createObjectURL(blob);
-    div.innerHTML = `<img src="${url}" alt="Logo del negocio" style="max-height:120px; max-width:100%; border:1px solid #ddd; border-radius:6px; padding:0.3rem;">`;
+    div.innerHTML = `<img src="${esc(url)}" alt="Logo del negocio" style="max-height:120px; max-width:100%; border:1px solid #ddd; border-radius:6px; padding:0.3rem;">`;
   } catch (error) {
     div.innerHTML = "<p style=\"color:#666;\">No se pudo mostrar el logo actual.</p>";
   }
@@ -1763,9 +1799,9 @@ async function cargarResumenCobros() {
     if (resumen.pendiente_total <= 0) {
       div.innerHTML = "<strong>Sin cuentas por cobrar pendientes.</strong>";
     } else {
-      div.innerHTML = `<strong>Por cobrar: $${resumen.pendiente_total}</strong>` +
+      div.innerHTML = `<strong>Por cobrar: $${esc(resumen.pendiente_total)}</strong>` +
         (resumen.cuotas_vencidas > 0
-          ? ` — <span style="color:#b00020;">${resumen.cuotas_vencidas} cuota(s) vencida(s) sin pagar</span>`
+          ? ` — <span style="color:#b00020;">${esc(resumen.cuotas_vencidas)} cuota(s) vencida(s) sin pagar</span>`
           : "");
     }
   } catch (error) {
@@ -1816,13 +1852,13 @@ function agregarFilaCuotaVenta(monto, fechaVencimiento) {
   div.className = "fila-item fila-cuota-venta";
   div.id = id;
   div.innerHTML = `
-    <div><label>Cuota ${numero} — monto (CLP)
-      <input type="number" step="any" class="cuota-venta-monto" value="${monto != null ? monto : ""}">
+    <div><label>Cuota ${esc(numero)} — monto (CLP)
+      <input type="number" step="any" class="cuota-venta-monto" value="${esc(monto != null ? monto : "")}">
     </label></div>
     <div><label>Vence
-      <input type="date" class="cuota-venta-fecha" value="${fechaVencimiento || ""}">
+      <input type="date" class="cuota-venta-fecha" value="${esc(fechaVencimiento || "")}">
     </label></div>
-    <button type="button" class="quitar-fila" onclick="document.getElementById('${id}').remove()">Quitar</button>
+    <button type="button" class="quitar-fila" onclick="document.getElementById('${esc(id)}').remove()">Quitar</button>
   `;
   document.getElementById("venta-cuotas-filas").appendChild(div);
 }
@@ -1933,6 +1969,13 @@ async function eliminarVentaClick(id) {
   localStorage.removeItem("token");
   localStorage.removeItem("modo_sesion");
   mostrarPanel("sesion");
+  // Enlace de recuperación: /app/?reset=<token>
+  const params = new URLSearchParams(location.search);
+  if (params.get("reset")) {
+    tokenReset = params.get("reset");
+    history.replaceState(null, "", location.pathname);  // saca el token de la URL
+    document.getElementById("panel-reset").style.display = "block";
+  }
 })();
 </script>
 
