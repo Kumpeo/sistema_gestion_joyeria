@@ -1,8 +1,16 @@
 """Modelos de datos (Pydantic) para catálogo y cotizaciones."""
 
-from pydantic import BaseModel, field_validator
+from typing import Annotated
+
+from pydantic import BaseModel, Field, field_validator
 
 from motor_calculo.formulas_joyas import FORMULAS_DISPONIBLES
+
+
+# Cotas para entradas numéricas de cotización: sin negativos ni valores absurdos.
+Medida = Annotated[float, Field(ge=0, le=10_000)]          # mm, etc.
+Dinero = Annotated[float, Field(ge=0, le=1_000_000_000)]   # CLP
+Porcentaje = Annotated[float, Field(ge=0, le=500)]
 
 
 class MetalOut(BaseModel):
@@ -49,16 +57,16 @@ class MetalCotizacionIn(BaseModel):
     se usa tal cual (`dimensiones` se ignora en ese caso)."""
 
     metal_id: str
-    dimensiones: dict[str, float] = {}
-    gramos: float | None = None
+    dimensiones: dict[str, Medida] = Field(default_factory=dict, max_length=20)
+    gramos: Annotated[float, Field(gt=0, le=100_000)] | None = None
 
 
 class PiedraCotizacionIn(BaseModel):
     """Una piedra agregada a la cotización: costo directo, no se calcula con
     fórmula — solo se describe (ej. "Diamante 0.5 ct")."""
 
-    descripcion: str
-    costo: float = 0.0
+    descripcion: Annotated[str, Field(max_length=300)]
+    costo: Dinero = 0.0
 
     @field_validator("descripcion")
     @classmethod
@@ -73,8 +81,8 @@ class CadenaCotizacionIn(BaseModel):
     """Una cadena agregada a la cotización (ej. para un collar): costo
     directo, igual que una piedra."""
 
-    descripcion: str
-    costo: float = 0.0
+    descripcion: Annotated[str, Field(max_length=300)]
+    costo: Dinero = 0.0
 
     @field_validator("descripcion")
     @classmethod
@@ -87,11 +95,11 @@ class CadenaCotizacionIn(BaseModel):
 
 class CalculoCotizacionIn(BaseModel):
     tipo_joya_id: str
-    metales: list[MetalCotizacionIn]
-    piedras: list[PiedraCotizacionIn] = []
-    cadenas: list[CadenaCotizacionIn] = []
-    mano_obra: float = 0.0
-    margen_pct: float = 0.0
+    metales: Annotated[list[MetalCotizacionIn], Field(max_length=20)]
+    piedras: Annotated[list[PiedraCotizacionIn], Field(max_length=50)] = []
+    cadenas: Annotated[list[CadenaCotizacionIn], Field(max_length=20)] = []
+    mano_obra: Dinero = 0.0
+    margen_pct: Porcentaje = 0.0
     impuestos: list[ImpuestoSeleccion] = []
 
     @field_validator("metales")

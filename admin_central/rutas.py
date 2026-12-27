@@ -12,9 +12,12 @@ puede distinguir un token de admin central de un token de usuario normal
 y ninguno de los dos sirve para el otro tipo de endpoint.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import hmac
+import os
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
+from auth.seguridad import JWTError
 
 from auth.seguridad import (
     crear_token,
@@ -40,6 +43,8 @@ from base_datos.conexion import (
     obtener_administrador_central_por_email,
 )
 
+from auth.limitador import ip_cliente, limite_por_cuenta, limite_por_ip
+
 from .esquemas import (
     AdminCentralBootstrap,
     AdminCentralLogin,
@@ -62,12 +67,21 @@ def _token_admin_central(admin: dict) -> dict:
 
 
 @router.post("/bootstrap", status_code=status.HTTP_201_CREATED)
-def crear_primer_admin_central(datos: AdminCentralBootstrap):
+def crear_primer_admin_central(
+    datos: AdminCentralBootstrap, x_bootstrap_token: str | None = Header(default=None)
+):
     """
     Crea la cuenta de admin central — solo funciona la primera vez (si ya existe
     alguna, devuelve 409). No hay otra forma de crear un admin central desde la
     API a propósito: es una cuenta única, no un catálogo de cuentas.
     """
+    # Protegido con un secreto de entorno: sin BOOTSTRAP_TOKEN configurado el
+    # endpoint queda deshabilitado, así nadie puede adueñarse de la plataforma.
+    esperado = os.environ.get("BOOTSTRAP_TOKEN", "")
+    if len(esperado) < 24 or not x_bootstrap_token or not hmac.compare_digest(
+        x_bootstrap_token.encode(), esperado.encode()
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
     if contar_administradores_centrales() > 0:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -81,14 +95,21 @@ def crear_primer_admin_central(datos: AdminCentralBootstrap):
 
 
 @router.post("/login")
-def iniciar_sesion_admin_central(datos: AdminCentralLogin):
+def iniciar_sesion_admin_central(datos: AdminCentralLogin, request: Request):
+    ip = ip_cliente(request)
+    clave = f"admin|{datos.email.lower()}|{ip}"
+    limite_por_cuenta.verificar(clave)
+    limite_por_ip.verificar("admin|" + ip)
     admin = obtener_administrador_central_por_email(datos.email)
     if not admin or not verificar_password(datos.password, admin["password_hash"]):
+        limite_por_cuenta.registrar_fallo(clave)
+        limite_por_ip.registrar_fallo("admin|" + ip)
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             "Email o contraseña incorrectos.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    limite_por_cuenta.limpiar(clave)
     return _token_admin_central(admin)
 
 

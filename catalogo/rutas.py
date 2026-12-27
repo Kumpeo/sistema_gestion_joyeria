@@ -11,10 +11,11 @@ import mimetypes
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import Response
 
+from almacenamiento.validacion_imagen import leer_imagen_validada
 from almacenamiento.supabase_storage import descargar_imagen, eliminar_imagen, subir_imagen
 
 from auth.esquemas import UsuarioActual
-from auth.rutas import obtener_usuario_desde_token
+from auth.rutas import exigir_admin, obtener_usuario_desde_token
 from base_datos.conexion import (
     actualizar_forma_pago_cuota,
     actualizar_impuesto,
@@ -111,7 +112,7 @@ def obtener_forma_pago(usuario: UsuarioActual = Depends(obtener_usuario_desde_to
 # ---------- Metales: crear, editar, eliminar ----------
 
 @router.post("/catalogo/metales", response_model=MetalOut, status_code=status.HTTP_201_CREATED)
-def crear_metal_nuevo(datos: MetalIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+def crear_metal_nuevo(datos: MetalIn, usuario: UsuarioActual = Depends(exigir_admin)):
     return crear_metal(
         empresa_id=usuario.empresa_id,
         nombre=datos.nombre,
@@ -122,7 +123,7 @@ def crear_metal_nuevo(datos: MetalIn, usuario: UsuarioActual = Depends(obtener_u
 
 @router.put("/catalogo/metales/{metal_id}", response_model=MetalOut)
 def actualizar_metal_existente(
-    metal_id: str, datos: MetalIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+    metal_id: str, datos: MetalIn, usuario: UsuarioActual = Depends(exigir_admin)
 ):
     actualizado = actualizar_metal(
         empresa_id=usuario.empresa_id,
@@ -137,7 +138,7 @@ def actualizar_metal_existente(
 
 
 @router.delete("/catalogo/metales/{metal_id}", status_code=status.HTTP_204_NO_CONTENT)
-def eliminar_metal_existente(metal_id: str, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+def eliminar_metal_existente(metal_id: str, usuario: UsuarioActual = Depends(exigir_admin)):
     try:
         borrado = eliminar_metal(usuario.empresa_id, metal_id)
     except ValueError as error:
@@ -157,7 +158,7 @@ def _tipo_joya_con_metadata(tipo: dict) -> dict:
 
 @router.post("/catalogo/tipos-joya", response_model=TipoJoyaOut, status_code=status.HTTP_201_CREATED)
 def crear_tipo_joya_nuevo(
-    datos: TipoJoyaIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+    datos: TipoJoyaIn, usuario: UsuarioActual = Depends(exigir_admin)
 ):
     creado = crear_tipo_joya(
         empresa_id=usuario.empresa_id, nombre=datos.nombre, formula_clave=datos.formula_clave
@@ -167,7 +168,7 @@ def crear_tipo_joya_nuevo(
 
 @router.put("/catalogo/tipos-joya/{tipo_joya_id}", response_model=TipoJoyaOut)
 def actualizar_tipo_joya_existente(
-    tipo_joya_id: str, datos: TipoJoyaIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+    tipo_joya_id: str, datos: TipoJoyaIn, usuario: UsuarioActual = Depends(exigir_admin)
 ):
     actualizado = actualizar_tipo_joya(
         empresa_id=usuario.empresa_id,
@@ -182,7 +183,7 @@ def actualizar_tipo_joya_existente(
 
 @router.delete("/catalogo/tipos-joya/{tipo_joya_id}", status_code=status.HTTP_204_NO_CONTENT)
 def eliminar_tipo_joya_existente(
-    tipo_joya_id: str, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+    tipo_joya_id: str, usuario: UsuarioActual = Depends(exigir_admin)
 ):
     try:
         borrado = eliminar_tipo_joya(usuario.empresa_id, tipo_joya_id)
@@ -196,7 +197,7 @@ def eliminar_tipo_joya_existente(
 
 @router.post("/catalogo/impuestos", response_model=ImpuestoOut, status_code=status.HTTP_201_CREATED)
 def crear_impuesto_nuevo(
-    datos: ImpuestoIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+    datos: ImpuestoIn, usuario: UsuarioActual = Depends(exigir_admin)
 ):
     return crear_impuesto(
         empresa_id=usuario.empresa_id,
@@ -208,7 +209,7 @@ def crear_impuesto_nuevo(
 
 @router.put("/catalogo/impuestos/{impuesto_id}", response_model=ImpuestoOut)
 def actualizar_impuesto_existente(
-    impuesto_id: str, datos: ImpuestoIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+    impuesto_id: str, datos: ImpuestoIn, usuario: UsuarioActual = Depends(exigir_admin)
 ):
     actualizado = actualizar_impuesto(
         empresa_id=usuario.empresa_id,
@@ -224,7 +225,7 @@ def actualizar_impuesto_existente(
 
 @router.delete("/catalogo/impuestos/{impuesto_id}", status_code=status.HTTP_204_NO_CONTENT)
 def eliminar_impuesto_existente(
-    impuesto_id: str, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+    impuesto_id: str, usuario: UsuarioActual = Depends(exigir_admin)
 ):
     borrado = eliminar_impuesto(usuario.empresa_id, impuesto_id)
     if not borrado:
@@ -234,7 +235,7 @@ def eliminar_impuesto_existente(
 # ---------- Forma de pago (cuotas): crear, editar, eliminar ----------
 
 @router.post("/catalogo/forma-pago", response_model=CuotaOut, status_code=status.HTTP_201_CREATED)
-def crear_cuota_nueva(datos: CuotaIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+def crear_cuota_nueva(datos: CuotaIn, usuario: UsuarioActual = Depends(exigir_admin)):
     return crear_forma_pago_cuota(
         empresa_id=usuario.empresa_id,
         nombre_cuota=datos.nombre_cuota,
@@ -245,7 +246,7 @@ def crear_cuota_nueva(datos: CuotaIn, usuario: UsuarioActual = Depends(obtener_u
 
 @router.put("/catalogo/forma-pago/{cuota_id}", response_model=CuotaOut)
 def actualizar_cuota_existente(
-    cuota_id: str, datos: CuotaIn, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)
+    cuota_id: str, datos: CuotaIn, usuario: UsuarioActual = Depends(exigir_admin)
 ):
     actualizado = actualizar_forma_pago_cuota(
         empresa_id=usuario.empresa_id,
@@ -260,7 +261,7 @@ def actualizar_cuota_existente(
 
 
 @router.delete("/catalogo/forma-pago/{cuota_id}", status_code=status.HTTP_204_NO_CONTENT)
-def eliminar_cuota_existente(cuota_id: str, usuario: UsuarioActual = Depends(obtener_usuario_desde_token)):
+def eliminar_cuota_existente(cuota_id: str, usuario: UsuarioActual = Depends(exigir_admin)):
     borrado = eliminar_forma_pago_cuota(usuario.empresa_id, cuota_id)
     if not borrado:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cuota no existe en tu catálogo.")
@@ -441,18 +442,12 @@ async def subir_imagen_cotizacion(
     if not cotizacion:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa cotización no existe.")
 
-    if archivo.content_type not in TIPOS_IMAGEN_PERMITIDOS:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "Solo se aceptan imágenes (JPEG, PNG, WEBP o GIF).",
-        )
-
-    extension = mimetypes.guess_extension(archivo.content_type) or ".jpg"
+    contenido, tipo_contenido = await leer_imagen_validada(archivo)
+    extension = mimetypes.guess_extension(tipo_contenido) or ".jpg"
     ruta = f"{usuario.empresa_id}/{cotizacion_id}{extension}"
-    contenido = await archivo.read()
 
     try:
-        subir_imagen(ruta, contenido, archivo.content_type)
+        subir_imagen(ruta, contenido, tipo_contenido)
     except RuntimeError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error))
 

@@ -13,6 +13,7 @@ import mimetypes
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import Response
 
+from almacenamiento.validacion_imagen import leer_imagen_validada
 from almacenamiento.supabase_storage import descargar_imagen, eliminar_imagen, subir_imagen
 from auth.esquemas import UsuarioActual
 from auth.rutas import obtener_usuario_desde_token
@@ -58,18 +59,12 @@ async def subir_logo_empresa(
 ):
     """Sube (o reemplaza) el logo del negocio. Solo el admin de la empresa puede cambiarlo."""
     _exigir_admin(usuario)
-    if archivo.content_type not in TIPOS_IMAGEN_PERMITIDOS:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "Solo se aceptan imágenes (JPEG, PNG, WEBP o GIF).",
-        )
-
-    extension = mimetypes.guess_extension(archivo.content_type) or ".jpg"
+    contenido, tipo_contenido = await leer_imagen_validada(archivo)
+    extension = mimetypes.guess_extension(tipo_contenido) or ".jpg"
     ruta = f"logos/{usuario.empresa_id}{extension}"
-    contenido = await archivo.read()
 
     try:
-        subir_imagen(ruta, contenido, archivo.content_type)
+        subir_imagen(ruta, contenido, tipo_contenido)
     except RuntimeError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error))
 
