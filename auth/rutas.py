@@ -14,8 +14,8 @@ import html
 import logging
 import os
 
-from fastapi import Request, APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
 from auth.seguridad import JWTError
 
 from base_datos.conexion import (
@@ -27,6 +27,7 @@ from correo.envio import enviar_correo
 
 _logger = logging.getLogger(__name__)
 
+from .sesion import borrar_cookie_sesion, esquema_bearer_opcional, extraer_token, poner_cookie_sesion
 from .limitador import ip_cliente, limite_por_cuenta, limite_por_ip
 from .esquemas import LoginDatos, MensajeOut, OlvidoPasswordIn, RestablecerPasswordIn, Token, UsuarioActual
 from .seguridad import (
@@ -42,7 +43,6 @@ from .seguridad import (
 
 router = APIRouter(prefix="/auth", tags=["autenticación"])
 
-_esquema_bearer = HTTPBearer()
 
 
 def _token_para_usuario(usuario: dict) -> Token:
@@ -59,7 +59,7 @@ def _token_para_usuario(usuario: dict) -> Token:
 
 
 @router.post("/login", response_model=Token)
-def iniciar_sesion(datos: LoginDatos, request: Request):
+def iniciar_sesion(datos: LoginDatos, request: Request, response: Response):
     ip = ip_cliente(request)
     clave = f"{datos.email.lower()}|{ip}"
     limite_por_cuenta.verificar(clave)
@@ -79,7 +79,14 @@ def iniciar_sesion(datos: LoginDatos, request: Request):
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Esta cuenta fue desactivada. Contacta al administrador.",
         )
-    return _token_para_usuario(usuario)
+    token = _token_para_usuario(usuario)
+    poner_cookie_sesion(response, token.access_token)
+    return token
+
+
+@router.post("/salir", status_code=status.HTTP_204_NO_CONTENT)
+def cerrar_sesion(response: Response):
+    borrar_cookie_sesion(response)
 
 
 @router.post("/olvide-password", response_model=MensajeOut)
@@ -143,7 +150,8 @@ def restablecer_password(datos: RestablecerPasswordIn, request: Request):
 
 
 def obtener_usuario_desde_token(
-    credenciales: HTTPAuthorizationCredentials = Depends(_esquema_bearer),
+    request: Request,
+    credenciales: HTTPAuthorizationCredentials | None = Depends(esquema_bearer_opcional),
 ) -> UsuarioActual:
     """
     Dependencia para proteger endpoints futuros: se usa como
@@ -156,8 +164,11 @@ def obtener_usuario_desde_token(
         detail="No se pudo validar la sesión.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    token = extraer_token(request, credenciales)
+    if not token:
+        raise credenciales_invalidas
     try:
-        payload = decodificar_token(credenciales.credentials)
+        payload = decodificar_token(token)
     except JWTError:
         raise credenciales_invalidas
 

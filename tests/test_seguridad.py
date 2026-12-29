@@ -148,3 +148,38 @@ def test_secreto_jwt_corto_se_rechaza(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", "corta")
     with pytest.raises(RuntimeError):
         crear_token({"sub": "x"})
+
+
+# ---------- sesión en cookie HttpOnly ----------
+
+def _cliente_https():
+    return TestClient(app, base_url="https://testserver")
+
+
+def test_login_deja_cookie_httponly_samesite_strict(monkeypatch):
+    monkeypatch.setattr(rutas_auth, "obtener_usuario_por_email", lambda e: USUARIO)
+    r = _cliente_https().post("/auth/login", json={"email": "ana@x.cl", "password": "clave-correcta-123"})
+    cookie = r.headers["set-cookie"].lower()
+    assert "sesion=" in cookie and "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
+
+
+def test_cookie_sirve_como_sesion_y_exige_cabecera_para_escribir(monkeypatch):
+    monkeypatch.setattr(rutas_auth, "obtener_usuario_por_email", lambda e: USUARIO)
+    monkeypatch.setattr(rutas_auth, "obtener_usuario_por_id", lambda i: USUARIO)
+    monkeypatch.setattr("catalogo.rutas.crear_metal", lambda **k: {"id": "m1", **{x: k[x] for x in ("nombre", "densidad", "precio_por_gramo")}})
+    c = _cliente_https()
+    c.post("/auth/login", json={"email": "ana@x.cl", "password": "clave-correcta-123"})
+    assert c.get("/auth/yo").status_code == 200  # lectura con solo la cookie
+    cuerpo = {"nombre": "Oro", "densidad": 0.0148, "precio_por_gramo": 1000}
+    assert c.post("/catalogo/metales", json=cuerpo).status_code == 403  # sin cabecera: posible CSRF
+    assert c.post("/catalogo/metales", json=cuerpo, headers={"X-Requested-With": "fetch"}).status_code == 201
+
+
+def test_salir_borra_la_cookie(monkeypatch):
+    r = _cliente_https().post("/auth/salir")
+    assert r.status_code == 204 and "sesion=" in r.headers["set-cookie"].lower()
+    assert "max-age=0" in r.headers["set-cookie"].lower()
+
+
+def test_sin_sesion_es_401():
+    assert _cliente_https().get("/auth/yo").status_code == 401

@@ -15,8 +15,8 @@ y ninguno de los dos sirve para el otro tipo de endpoint.
 import hmac
 import os
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
 from auth.seguridad import JWTError
 
 from auth.seguridad import (
@@ -43,6 +43,7 @@ from base_datos.conexion import (
     obtener_administrador_central_por_email,
 )
 
+from auth.sesion import esquema_bearer_opcional, extraer_token, poner_cookie_sesion
 from auth.limitador import ip_cliente, limite_por_cuenta, limite_por_ip
 
 from .esquemas import (
@@ -58,17 +59,17 @@ from .esquemas import (
 
 router = APIRouter(prefix="/admin-central", tags=["admin central"])
 
-_esquema_bearer = HTTPBearer()
 
 
-def _token_admin_central(admin: dict) -> dict:
+def _token_admin_central(admin: dict, response: Response) -> dict:
     token = crear_token({"sub": str(admin["id"]), "tipo": "admin_central", "nombre": admin["nombre"]})
+    poner_cookie_sesion(response, token)
     return {"access_token": token, "token_type": "bearer"}
 
 
 @router.post("/bootstrap", status_code=status.HTTP_201_CREATED)
 def crear_primer_admin_central(
-    datos: AdminCentralBootstrap, x_bootstrap_token: str | None = Header(default=None)
+    datos: AdminCentralBootstrap, response: Response, x_bootstrap_token: str | None = Header(default=None)
 ):
     """
     Crea la cuenta de admin central — solo funciona la primera vez (si ya existe
@@ -91,11 +92,11 @@ def crear_primer_admin_central(
     admin = crear_administrador_central(
         nombre=datos.nombre, email=datos.email, password_hash=hashear_password(datos.password)
     )
-    return _token_admin_central(admin)
+    return _token_admin_central(admin, response)
 
 
 @router.post("/login")
-def iniciar_sesion_admin_central(datos: AdminCentralLogin, request: Request):
+def iniciar_sesion_admin_central(datos: AdminCentralLogin, request: Request, response: Response):
     ip = ip_cliente(request)
     clave = f"admin|{datos.email.lower()}|{ip}"
     limite_por_cuenta.verificar(clave)
@@ -110,11 +111,12 @@ def iniciar_sesion_admin_central(datos: AdminCentralLogin, request: Request):
             headers={"WWW-Authenticate": "Bearer"},
         )
     limite_por_cuenta.limpiar(clave)
-    return _token_admin_central(admin)
+    return _token_admin_central(admin, response)
 
 
 def obtener_admin_central_desde_token(
-    credenciales: HTTPAuthorizationCredentials = Depends(_esquema_bearer),
+    request: Request,
+    credenciales: HTTPAuthorizationCredentials | None = Depends(esquema_bearer_opcional),
 ) -> str:
     """Devuelve el id del admin central si el token es válido y es de ese tipo."""
     credenciales_invalidas = HTTPException(
@@ -122,8 +124,11 @@ def obtener_admin_central_desde_token(
         "No se pudo validar la sesión de admin central.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    token = extraer_token(request, credenciales)
+    if not token:
+        raise credenciales_invalidas
     try:
-        payload = decodificar_token(credenciales.credentials)
+        payload = decodificar_token(token)
     except JWTError:
         raise credenciales_invalidas
     if payload.get("tipo") != "admin_central" or not payload.get("sub"):
