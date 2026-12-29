@@ -27,3 +27,11 @@
 - Supabase Free no tiene respaldos: programar un `pg_dump` periódico.
 - Los precios siguen calculándose con `float`; migrar a `Decimal`.
 - La CSP mantiene `'unsafe-inline'` porque la interfaz usa scripts y `onclick` en línea.
+
+## Respaldos (workflow `mantenimiento.yml`)
+Supabase Free no respalda. Este workflow mantiene activa la base (cada 3 días) y guarda un respaldo cifrado cada domingo (60 días de retención).
+Secretos a crear en GitHub (Settings > Secrets and variables > Actions): `DATABASE_URL` (Session pooler de Supabase) y `BACKUP_PASSPHRASE` (frase larga; guárdala fuera de GitHub). Prueba una restauración al menos una vez.
+
+## Cálculo de precios
+El motor usa `Decimal` y redondea .5 hacia arriba; la última cuota de la forma de pago absorbe el redondeo para que la suma calce exacto.
+Se corrigió que los servicios de precio fijo (arreglos, limpieza) se multiplicaban por el precio por gramo del metal elegido.

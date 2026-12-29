@@ -15,9 +15,20 @@ total, para llegar al precio final.
 """
 
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 from typing import List
 
 from .formulas_joyas import FORMULAS_DISPONIBLES
+
+
+def _d(valor) -> Decimal:
+    """Convierte a Decimal vía texto (Decimal(0.1) arrastra el error binario del float)."""
+    return Decimal(str(valor if valor is not None else 0))
+
+
+def _clp(valor: Decimal) -> int:
+    """Pesos chilenos sin decimales, redondeando .5 hacia arriba (no 'al par' como round())."""
+    return int(valor.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 @dataclass
@@ -78,39 +89,47 @@ def calcular_precio_final(
     la planilla original (costo * (1+iva%) luego * (1+recargo%), etc.)
     """
     metales_calculados = []
-    costo_metales = 0.0
+    costo_metales = Decimal(0)
     for metal in metales:
-        if metal.get("gramos") is not None:
-            gramos = metal["gramos"]
+        if formula_clave == "calcular_servicio_fijo":
+            # Un servicio (arreglo, limpieza) es un precio fijo: no pesa metal ni
+            # se multiplica por el precio por gramo.
+            gramos = Decimal(0)
+            costo = _d(metal["dimensiones"]["precio_servicio"])
         else:
-            gramos = calcular_gramos(formula_clave, metal["dimensiones"], metal["densidad"])
-        costo = gramos * metal["precio_por_gramo"]
-        metales_calculados.append(MetalCalculado(gramos=round(gramos, 4), costo=round(costo)))
+            if metal.get("gramos") is not None:
+                gramos = _d(metal["gramos"])
+            else:
+                gramos = _d(calcular_gramos(formula_clave, metal["dimensiones"], metal["densidad"]))
+            costo = gramos * _d(metal["precio_por_gramo"])
+        metales_calculados.append(
+            MetalCalculado(gramos=float(gramos.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)), costo=_clp(costo))
+        )
         costo_metales += costo
 
-    costo_piedras = sum(piedras) if piedras else 0.0
-    costo_cadenas = sum(cadenas) if cadenas else 0.0
+    costo_piedras = sum((_d(x) for x in piedras), Decimal(0)) if piedras else Decimal(0)
+    costo_cadenas = sum((_d(x) for x in cadenas), Decimal(0)) if cadenas else Decimal(0)
 
-    costo_total_antes_margen = costo_metales + costo_piedras + costo_cadenas + mano_obra
-    precio_con_margen = costo_total_antes_margen * (1 + margen_pct / 100)
+    costo_total_antes_margen = costo_metales + costo_piedras + costo_cadenas + _d(mano_obra)
+    precio_con_margen = costo_total_antes_margen * (1 + _d(margen_pct) / 100)
 
     precio_final = precio_con_margen
     impuestos_aplicados = []
     for impuesto in impuestos:
         if impuesto.get("incluir"):
-            precio_final *= (1 + impuesto["porcentaje"] / 100)
+            precio_final *= 1 + _d(impuesto["porcentaje"]) / 100
         impuestos_aplicados.append(impuesto)
 
     return ResultadoCalculo(
         metales=metales_calculados,
-        costo_metales=round(costo_metales),
-        costo_piedras=round(costo_piedras),
-        costo_cadenas=round(costo_cadenas),
-        mano_obra=round(mano_obra),
-        costo_total_antes_margen=round(costo_total_antes_margen),
-        precio_con_margen=round(precio_con_margen),
+        costo_metales=_clp(costo_metales),
+        costo_piedras=_clp(costo_piedras),
+        costo_cadenas=_clp(costo_cadenas),
+        mano_obra=_clp(_d(mano_obra)),
+        costo_total_antes_margen=_clp(costo_total_antes_margen),
+        precio_con_margen=_clp(precio_con_margen),
         impuestos_aplicados=impuestos_aplicados,
-        precio_sugerido_final=round(precio_final),
+        precio_sugerido_final=_clp(precio_final),
     )
 
 
@@ -121,12 +140,18 @@ def calcular_forma_pago(precio_final: float, cuotas: List[dict]) -> List[dict]:
         ej. [{"nombre": "Primer pago", "porcentaje": 20, "descripcion": "..."}]
     """
     resultado = []
-    for cuota in cuotas:
-        monto = precio_final * (cuota["porcentaje"] / 100)
+    total = _d(precio_final)
+    acumulado = 0
+    for i, cuota in enumerate(cuotas):
+        if i == len(cuotas) - 1 and sum(_d(c["porcentaje"]) for c in cuotas) == 100:
+            monto = _clp(total) - acumulado  # la última cuota absorbe el redondeo: la suma calza exacto
+        else:
+            monto = _clp(total * _d(cuota["porcentaje"]) / 100)
+        acumulado += monto
         resultado.append({
             "nombre": cuota["nombre"],
             "descripcion": cuota.get("descripcion", ""),
             "porcentaje": cuota["porcentaje"],
-            "monto": round(monto),
+            "monto": monto,
         })
     return resultado
