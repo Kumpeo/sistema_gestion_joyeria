@@ -446,7 +446,6 @@ function esc(valor) {
 
 const API = ""; // mismo origen
 
-let token = localStorage.getItem("token") || null;
 let modoSesion = localStorage.getItem("modo_sesion") || null; // "empresa" | "admin"
 let catalogo = { tiposJoya: [], metales: [], impuestos: [], formaPago: [], formulas: [] };
 
@@ -464,7 +463,7 @@ function textoDeError(detail, status) {
 
 async function pedir(ruta, opciones = {}) {
   const cabeceras = { "Content-Type": "application/json" };
-  if (token) cabeceras["Authorization"] = "Bearer " + token;
+  cabeceras["X-Requested-With"] = "fetch";  // la sesión viaja en una cookie HttpOnly
   const respuesta = await fetch(API + ruta, { ...opciones, headers: cabeceras });
   const cuerpo = await respuesta.json().catch(() => ({}));
   if (!respuesta.ok) throw new Error(textoDeError(cuerpo.detail, respuesta.status));
@@ -477,7 +476,7 @@ async function subirArchivo(ruta, archivo) {
   const formData = new FormData();
   formData.append("archivo", archivo);
   const cabeceras = {};
-  if (token) cabeceras["Authorization"] = "Bearer " + token;
+  cabeceras["X-Requested-With"] = "fetch";
   const respuesta = await fetch(API + ruta, { method: "POST", headers: cabeceras, body: formData });
   if (!respuesta.ok) {
     const cuerpo = await respuesta.json().catch(() => ({}));
@@ -521,18 +520,14 @@ async function iniciarSesion() {
   // tipo de cuenta tiene.
   try {
     const datos = await pedir("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
-    token = datos.access_token;
     modoSesion = "empresa";
-    localStorage.setItem("token", token);
     localStorage.setItem("modo_sesion", modoSesion);
     await entrarAlPanel();
     return;
   } catch (errorEmpresa) {
     try {
       const datos = await pedir("/admin-central/login", { method: "POST", body: JSON.stringify({ email, password }) });
-      token = datos.access_token;
       modoSesion = "admin";
-      localStorage.setItem("token", token);
       localStorage.setItem("modo_sesion", modoSesion);
       await entrarAlPanelAdmin();
       return;
@@ -582,9 +577,9 @@ async function restablecerPassword() {
 }
 
 function cerrarSesion() {
-  token = null;
+  fetch(API + "/auth/salir", { method: "POST", headers: { "X-Requested-With": "fetch" } }).catch(() => {});  // borra la cookie
   modoSesion = null;
-  localStorage.removeItem("token");
+  localStorage.removeItem("token");  // restos de versiones anteriores
   localStorage.removeItem("modo_sesion");
   mostrarPanel("sesion");
 }
@@ -1310,9 +1305,7 @@ async function enviarAStockClick(cotizacionId) {
 }
 
 async function verImagenCotizacion(id) {
-  const respuesta = await fetch(API + "/cotizaciones/" + id + "/imagen", {
-    headers: { "Authorization": "Bearer " + token },
-  });
+  const respuesta = await fetch(API + "/cotizaciones/" + id + "/imagen");
   if (!respuesta.ok) {
     alert("No se pudo abrir la foto (" + respuesta.status + ").");
     return;
@@ -1340,9 +1333,7 @@ async function subirImagenDesdeHistorial(id, inputEl) {
 }
 
 async function descargarPdf(id) {
-  const respuesta = await fetch(API + "/cotizaciones/" + id + "/pdf", {
-    headers: { "Authorization": "Bearer " + token },
-  });
+  const respuesta = await fetch(API + "/cotizaciones/" + id + "/pdf");
   if (!respuesta.ok) {
     alert("No se pudo generar el PDF (" + respuesta.status + ").");
     return;
@@ -1744,7 +1735,7 @@ async function mostrarLogoActual(tieneLogo) {
     return;
   }
   try {
-    const respuesta = await fetch(API + "/empresa/logo", { headers: { "Authorization": "Bearer " + token } });
+    const respuesta = await fetch(API + "/empresa/logo");
     if (!respuesta.ok) throw new Error("no se pudo cargar");
     const blob = await respuesta.blob();
     const url = URL.createObjectURL(blob);
@@ -1959,14 +1950,13 @@ async function eliminarVentaClick(id) {
 // Al cargar la página: si ya había sesión guardada, entrar directo al panel
 // que corresponda según el tipo de cuenta (empresa o admin central).
 (async function inicio() {
-  if (token && modoSesion === "admin") {
+  if (modoSesion === "admin") {
     try { await entrarAlPanelAdmin(); return; } catch (e) { /* sigue abajo */ }
-  } else if (token && modoSesion === "empresa") {
+  } else if (modoSesion === "empresa") {
     try { await entrarAlPanel(); return; } catch (e) { /* sigue abajo */ }
   }
-  token = null;
   modoSesion = null;
-  localStorage.removeItem("token");
+  localStorage.removeItem("token");  // restos de versiones anteriores
   localStorage.removeItem("modo_sesion");
   mostrarPanel("sesion");
   // Enlace de recuperación: /app/?reset=<token>
