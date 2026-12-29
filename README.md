@@ -1,62 +1,110 @@
 # Sistema Cotizador de Joyas
 
-Sistema para calcular y generar cotizaciones de joyas a partir de dimensiones, metal, piedras,
-mano de obra, margen e impuestos configurables. Diseñado en módulos independientes ("tipo lego")
-para poder actualizar precios, fórmulas y funcionalidades sin tener que rehacer el sistema
-completo.
+Plataforma web para cotizar, vender y administrar joyas. Calcula el precio a partir del metal, las
+dimensiones, las piedras, la mano de obra, el margen y los impuestos (opcionales en cada cotización),
+y guarda clientes, cotizaciones, productos en stock y ventas. Cada negocio (artesano) tiene su propia
+cuenta y sus datos nunca se mezclan con los de otro.
 
-Ver [`sistema_cotizador_joyas.md`](./sistema_cotizador_joyas.md) para el documento completo de
-arquitectura, stack tecnológico y plan de desarrollo por fases.
+Funciona en la web, sin instalar nada, y su arquitectura usa solo herramientas gratuitas.
 
-## Estado actual
+## Qué hace
 
-- ✅ Fase 1: Catálogo de configuración (`config/`)
-- ✅ Fase 2: Motor de cálculo (`motor_calculo/`), validado contra datos reales del negocio
-- 🚧 Fase 0.5: Publicación esqueleto — `app.py` (FastAPI) listo, falta conectar Render y Supabase
-- ⏳ Resto de fases: ver documento de arquitectura
+- **Cotizar:** peso del metal por fórmula (anillos, pulseras, collares) o pesado directo, más piedras,
+  cadenas, mano de obra, margen e impuestos (IVA 19 %, impuesto a metales preciosos 15 %). Moneda: CLP.
+- **PDF de la cotización** con logo del negocio e imagen del diseño (boceto o foto).
+- **Clientes, proveedores, materiales y productos** con control de stock.
+- **Ventas** con cobro en cuotas o por Redcompra, y aviso de cuotas vencidas.
+- **Catálogo editable** (metales y precios, tipos de joya, impuestos, forma de pago) sin tocar código.
+- **Varios negocios** en la misma plataforma, creados por un administrador central.
 
-## Estructura del proyecto
+## Tecnología (todo gratuito)
+
+| Pieza | Herramienta |
+|---|---|
+| Servidor | Python 3.11 + FastAPI |
+| Base de datos | PostgreSQL en Supabase (plan Free) |
+| Publicación | Render (plan Free) |
+| Imágenes | Supabase Storage (bucket privado) |
+| Correos | Resend |
+| PDF | ReportLab |
+
+Limitaciones del plan gratuito: Render apaga la app tras ~15 min sin uso (la primera visita tarda
+~1 minuto) y Supabase Free no hace respaldos (ver «Respaldos»).
+
+## Estructura
 
 ```
-config/           Precios, fórmulas por tipo de joya, impuestos y forma de pago (editable sin código)
-motor_calculo/     Lógica de cálculo de precio, independiente del resto del sistema
-motor_calculo/tests/  Pruebas automáticas validadas contra el Excel histórico del negocio
-app.py            Esqueleto de publicación (FastAPI) — endpoints /  y /salud
-render.yaml       Blueprint para crear el Web Service en Render
+app.py                 Punto de entrada: monta las rutas y las cabeceras de seguridad
+auth/                  Login, sesión en cookie, recuperación de contraseña, límite de intentos
+admin_central/         Cuenta de administrador de la plataforma y alta de artesanos
+catalogo/              Metales, tipos de joya, impuestos, forma de pago y cotizaciones
+clientes/ proveedores/ materiales/ productos/ ventas/ empresa/   Módulos de negocio
+motor_calculo/         Cálculo de precios (independiente del resto, con Decimal)
+pdf/                   Generador del PDF de cotización
+correo/ almacenamiento/  Envío de correos y subida de imágenes
+base_datos/conexion.py Acceso a la base de datos (SQL parametrizado, filtrado por empresa)
+db/                    Scripts SQL numerados para crear/actualizar tablas en Supabase
+config/                Valores iniciales de metales, impuestos, tipos de joya y forma de pago
+static/index.html      Interfaz web
+tests/                 Pruebas automáticas
+.github/workflows/     CI (pruebas) y mantenimiento (respaldos)
 ```
 
-## Cómo correr las pruebas localmente
+## Configuración en Render (variables de entorno)
 
-Requiere Python 3.11 o superior instalado.
+| Variable | Para qué |
+|---|---|
+| `DATABASE_URL` | Conexión a la base de datos de Supabase |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Almacenamiento de imágenes |
+| `JWT_SECRET_KEY` | Firma de sesiones. **Mínimo 32 caracteres aleatorios** |
+| `RESEND_API_KEY` | Envío de correos de recuperación |
+| `APP_URL` | Dirección pública de la app (para los enlaces de los correos) |
+| `PYTHON_VERSION` | `3.11.10` |
+| `BOOTSTRAP_TOKEN` | *Solo* para crear el primer admin central (mín. 24 caracteres); bórrala después |
+
+Las claves **nunca** se escriben en el código ni se suben a GitHub.
+
+## Primer uso
+
+1. En Supabase (SQL Editor) ejecutar en orden los scripts de `db/`.
+2. Crear el primer administrador central con `POST /admin-central/bootstrap` enviando la cabecera
+   `X-Bootstrap-Token` con el valor de `BOOTSTRAP_TOKEN`. Luego borrar esa variable.
+3. Entrar a `/app/` como admin central y crear la cuenta de cada artesano.
+4. Cada artesano entra con su correo y contraseña. Si la olvida, usa «Recuperar contraseña»
+   (recibe un enlace de un solo uso, válido 30 minutos).
+
+## Desarrollo local
 
 ```bash
-python motor_calculo/tests/test_validacion_excel.py
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt pytest httpx
+ENTORNO=desarrollo JWT_SECRET_KEY=$(python -c "import secrets;print(secrets.token_urlsafe(48))") \
+DATABASE_URL=postgresql://... uvicorn app:app --reload
+python -m pytest -q          # pruebas
 ```
 
-Deberías ver `6 pruebas OK, 0 fallidas`.
+Con `ENTORNO=desarrollo` se habilita `/docs` (documentación de la API); en producción está oculta.
 
-## Cómo agregar un tipo de joya nuevo
+## Seguridad
 
-1. Escribe una función nueva en `motor_calculo/formulas_joyas.py`.
-2. Agrégala al diccionario `FORMULAS_DISPONIBLES` en el mismo archivo.
-3. Agrega una entrada en `config/tipos_joya.json` apuntando a esa función.
+Ver [`SEGURIDAD.md`](./SEGURIDAD.md). En resumen: sesión en cookie HttpOnly, límite de intentos de
+login, roles (solo `admin` edita el catálogo), imágenes validadas, textos escapados en pantalla y PDF,
+SQL siempre parametrizado y filtrado por empresa, cabeceras de seguridad, y revisión periódica de
+dependencias.
 
-No es necesario modificar ningún otro archivo del sistema.
+## Respaldos
 
-## Cómo correr el esqueleto de publicación localmente
+Supabase Free no respalda la base. El workflow `.github/workflows/mantenimiento.yml` la mantiene
+activa y guarda un respaldo cifrado cada domingo. Requiere los secretos de GitHub `DATABASE_URL`
+(Session pooler de Supabase) y `BACKUP_PASSPHRASE`. Conviene probar una restauración al menos una vez.
 
-```bash
-pip install -r requirements.txt
-uvicorn app:app --reload
-```
+## Cómo agregar un tipo de joya
 
-Luego abrir http://localhost:8000 — debería responder con un mensaje de confirmación.
+1. Agregar la función de peso en `motor_calculo/formulas_joyas.py` y registrarla en `FORMULAS_DISPONIBLES`.
+2. Agregar el tipo en `config/tipos_joya.json` (o desde la pantalla de catálogo).
+3. Agregar una prueba en `tests/` o `motor_calculo/tests/`.
 
-## Cómo publicarlo en Render
+## Documentación de diseño
 
-1. En Render: **New → Web Service**, conectar este repositorio de GitHub.
-2. Build command: `pip install -r requirements.txt`
-3. Start command: `uvicorn app:app --host 0.0.0.0 --port $PORT`
-4. Plan: Free.
-
-(También se puede usar `render.yaml` con **New → Blueprint** para que Render configure esto automáticamente.)
+[`sistema_cotizador_joyas.md`](./sistema_cotizador_joyas.md) describe la arquitectura original y el plan
+por fases. Parte de ese documento es anterior a los módulos actuales; este README es la referencia vigente.
